@@ -132,9 +132,9 @@ final class AudioGuard {
 
     /// Inputs and outputs both: AirPods' mic is a separate CoreAudio device from their speaker.
     private func noteNewDevices() {
-        for id in CoreAudioHW.devices() where firstSeen[CoreAudioHW.name(id)] == nil {
-            firstSeen[CoreAudioHW.name(id)] = Date()
-        }
+        let present = Set(CoreAudioHW.devices().map(CoreAudioHW.name))
+        firstSeen = firstSeen.filter { present.contains($0.key) }   // forget unplugged ones: a reconnect counts as new again
+        for name in present where firstSeen[name] == nil { firstSeen[name] = Date() }
     }
 
     private func isNew(_ name: String, within seconds: TimeInterval) -> Bool {
