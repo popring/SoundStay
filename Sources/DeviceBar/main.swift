@@ -49,11 +49,23 @@ func runChecks() -> Never {
     expect(AudioGuard.restoreTarget(lastGood: "Gone", outputs: outs, micOnly: ["DJI Mic"]) == "MacBook Pro Speakers", "previous gone → first (built-in)")
     expect(AudioGuard.restoreTarget(lastGood: nil, outputs: ["DJI Mic"], micOnly: ["DJI Mic"]) == nil, "nothing else → leave it")
 
-    let ins = ["MacBook Pro Microphone", "AirPods", "DJI Mic"]
-    expect(AudioGuard.inputTarget(current: "AirPods", currentJustConnected: true, inputs: ins, micOnly: ["DJI Mic"]) == "DJI Mic", "new headphones took input → back to DJI")
-    expect(AudioGuard.inputTarget(current: "AirPods", currentJustConnected: false, inputs: ins, micOnly: ["DJI Mic"]) == nil, "manual pick later sticks")
-    expect(AudioGuard.inputTarget(current: "AirPods", currentJustConnected: true, inputs: ["AirPods"], micOnly: ["DJI Mic"]) == nil, "DJI not connected → leave it")
-    expect(AudioGuard.inputTarget(current: "DJI Mic", currentJustConnected: true, inputs: ins, micOnly: ["DJI Mic"]) == nil, "already on DJI")
+    let mac = "MacBook Pro Microphone", dji: Set<String> = ["DJI Mic"]
+    let ins = [mac, "AirPods", "DJI Mic"]
+    func target(_ cur: String, auto: Bool = true, inputs: [String] = ins, builtIn: Bool = false) -> String? {
+        AudioGuard.inputTarget(current: cur, auto: auto, inputs: inputs, builtIn: mac, micOnly: dji, preferBuiltIn: builtIn)
+    }
+    expect(target("AirPods") == "DJI Mic", "headphones took input → back to DJI")
+    expect(target("AirPods", builtIn: true) == "DJI Mic", "DJI beats built-in")
+    expect(target("AirPods", auto: false) == nil, "manual pick sticks")
+    expect(target("AirPods", auto: false, builtIn: true) == nil, "manual pick sticks with built-in on")
+    expect(target("DJI Mic") == nil, "already on DJI")
+    expect(target("AirPods", inputs: [mac, "AirPods"]) == nil, "no DJI, built-in off → macOS behavior")
+    expect(target("AirPods", inputs: [mac, "AirPods"], builtIn: true) == mac, "no DJI, built-in on → built-in")
+    expect(target(mac, inputs: [mac, "AirPods"], builtIn: true) == nil, "already on built-in")
+
+    expect(Battery.crossed(percent: 29, alreadyAt: nil, line: 30).alert == 30, "custom line 30")
+    expect(Battery.crossed(percent: 14, alreadyAt: 30, line: 30).alert == 15, "second alert at half")
+    expect(Battery.crossed(percent: 19, alreadyAt: nil, line: 10).alert == nil, "line 10 quiet at 19")
 
     let merged = Battery.merge(classic: [DeviceBattery(name: "Mouse", levels: []),
                                          DeviceBattery(name: "Mic", levels: [BatteryLevel(label: "", percent: 90)])],

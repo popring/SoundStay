@@ -37,10 +37,10 @@ final class StatusBar: NSObject, NSMenuDelegate {
 
     private func refresh() {
         devices = (Battery.mac().map { [$0] } ?? []) + Battery.merge(classic: Battery.classic(), ble: ble.readings)
-        for d in devices where d.notify {
+        for d in devices where d.notify && !muted.contains(d.name) {
             for l in d.levels where l.alerts {
                 let key = d.name + "/" + l.label
-                let (threshold, state) = Battery.crossed(percent: l.percent, alreadyAt: alerted[key])
+                let (threshold, state) = Battery.crossed(percent: l.percent, alreadyAt: alerted[key], line: alertLine)
                 alerted[key] = state
                 if let threshold { notifyLow(device: d.name, level: l, threshold: threshold) }
             }
@@ -68,6 +68,32 @@ final class StatusBar: NSObject, NSMenuDelegate {
         button.imagePosition = .imageLeading
         button.title = low.map { " \($0)%" } ?? ""
         button.toolTip = shown?.name
+    }
+
+    /// First alert line (second fires at half of it).
+    private var alertLine: Int {
+        get { UserDefaults.standard.object(forKey: "alertLine") as? Int ?? 20 }
+        set { UserDefaults.standard.set(newValue, forKey: "alertLine") }
+    }
+    /// Devices whose low-battery alerts are off.
+    private var muted: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "mutedDevices") ?? []) }
+        set { UserDefaults.standard.set(newValue.sorted(), forKey: "mutedDevices") }
+    }
+
+    @objc private func pickAlertLine(_ sender: NSMenuItem) {
+        alertLine = sender.tag
+        alerted = [:]   // re-evaluate against the new line
+        refresh()
+    }
+
+    @objc private func toggleMuted(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        if muted.contains(name) { muted.remove(name) } else { muted.insert(name) }
+    }
+
+    @objc private func togglePreferBuiltIn(_ sender: NSMenuItem) {
+        audio.preferBuiltInMic.toggle()
     }
 
     /// Device name shown in the menu bar; nil = this Mac.
@@ -123,6 +149,26 @@ final class StatusBar: NSObject, NSMenuDelegate {
             mi.state = d.name == shownName ? .on : .off
             menu.addItem(mi)
         }
+        let alerts = NSMenu()
+        for line in [10, 20, 30] {
+            let mi = NSMenuItem(title: "低于 \(line)% 和 \(line / 2)% 时提醒", action: #selector(pickAlertLine(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.tag = line
+            mi.state = line == alertLine ? .on : .off
+            alerts.addItem(mi)
+        }
+        alerts.addItem(.separator())
+        alerts.addItem(header("提醒这些设备"))
+        for d in devices where d.notify {
+            let mi = NSMenuItem(title: d.name, action: #selector(toggleMuted(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = d.name
+            mi.state = muted.contains(d.name) ? .off : .on
+            alerts.addItem(mi)
+        }
+        let alertsItem = NSMenuItem(title: "低电量提醒", action: nil, keyEquivalent: "")
+        alertsItem.submenu = alerts
+        menu.addItem(alertsItem)
 
         menu.addItem(.separator())
         // Mic-only devices aren't offered as outputs: the guard would switch straight back.
@@ -136,6 +182,10 @@ final class StatusBar: NSObject, NSMenuDelegate {
         for d in CoreAudioHW.inputs() {
             menu.addItem(deviceItem(d, current: curIn, action: #selector(pickInput(_:))))
         }
+        let builtIn = NSMenuItem(title: "耳机连上时用内建麦收音（保住耳机音质）", action: #selector(togglePreferBuiltIn(_:)), keyEquivalent: "")
+        builtIn.target = self
+        builtIn.state = audio.preferBuiltInMic ? .on : .off
+        menu.addItem(builtIn)
         let sub = NSMenu()
         let names = Set(CoreAudioHW.outputs().map(\.name)).union(audio.micOnly).sorted()
         for name in names {

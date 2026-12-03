@@ -75,11 +75,11 @@ enum Battery {
         }
     }
 
-    /// Alerts fire at 20% and again at 10%, once each; climbing back above 25% (charged) re-arms them.
+    /// Alerts fire at `line`% and again at half of it, once each; climbing back above line+5 (charged) re-arms them.
     /// Returns the threshold to alert for (nil = stay quiet) and the new remembered state.
-    static func crossed(percent: Int, alreadyAt: Int?) -> (alert: Int?, state: Int?) {
-        if percent > 25 { return (nil, nil) }
-        guard let t = [10, 20].first(where: { percent <= $0 }) else { return (nil, alreadyAt) }
+    static func crossed(percent: Int, alreadyAt: Int?, line: Int = 20) -> (alert: Int?, state: Int?) {
+        if percent > line + 5 { return (nil, nil) }
+        guard let t = [line / 2, line].first(where: { percent <= $0 }) else { return (nil, alreadyAt) }
         if let a = alreadyAt, a <= t { return (nil, a) }
         return (t, t)
     }

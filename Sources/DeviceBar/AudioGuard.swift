@@ -91,6 +91,7 @@ final class AudioGuard {
     private var lastGood: String?
     private var firstSeen: [String: Date] = [:]
     private var steal: (by: String, from: String, at: Date)?
+    private var lastRemoval = Date.distantPast
 
     /// Matched by device name: readable in the menu, stable across reconnects.
     var micOnly: Set<String> {
@@ -103,10 +104,17 @@ final class AudioGuard {
         set { defaults.set(newValue.sorted(), forKey: "micOnlyDeclined") }
     }
 
+    /// No mic-only device around: record with the built-in mic instead of the headphones' own,
+    /// which keeps Bluetooth headphones out of the low-quality call profile. Off = macOS behavior.
+    var preferBuiltInMic: Bool {
+        get { defaults.bool(forKey: "preferBuiltInMic") }
+        set { defaults.set(newValue, forKey: "preferBuiltInMic"); if newValue { applyInputRule() } }
+    }
+
     var currentOutput: String { CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultOutputDevice)) }
 
     func start() {
-        for o in CoreAudioHW.outputs() { firstSeen[o.name] = .distantPast }
+        for id in CoreAudioHW.devices() { firstSeen[CoreAudioHW.name(id)] = .distantPast }
         CoreAudioHW.listen(kAudioHardwarePropertyDevices) { [weak self] in self?.noteNewDevices() }
         CoreAudioHW.listen(kAudioHardwarePropertyDefaultOutputDevice) { [weak self] in self?.outputChanged() }
         CoreAudioHW.listen(kAudioHardwarePropertyDefaultSystemOutputDevice) { [weak self] in self?.systemOutputChanged() }
@@ -133,6 +141,7 @@ final class AudioGuard {
     /// Inputs and outputs both: AirPods' mic is a separate CoreAudio device from their speaker.
     private func noteNewDevices() {
         let present = Set(CoreAudioHW.devices().map(CoreAudioHW.name))
+        if firstSeen.keys.contains(where: { !present.contains($0) }) { lastRemoval = Date() }
         firstSeen = firstSeen.filter { present.contains($0.key) }   // forget unplugged ones: a reconnect counts as new again
         for name in present where firstSeen[name] == nil { firstSeen[name] = Date() }
     }
@@ -141,12 +150,20 @@ final class AudioGuard {
         Date().timeIntervalSince(firstSeen[name] ?? Date()) < seconds
     }
 
+    /// System switches (a device just connected, or one just went away) get corrected;
+    /// a pick made by hand — from this menu or System Settings — is left alone.
     private func inputChanged() {
         noteNewDevices()
         let cur = CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultInputDevice))
+        applyInputRule(auto: isNew(cur, within: 10) || Date().timeIntervalSince(lastRemoval) < 3)
+    }
+
+    private func applyInputRule(auto: Bool = true) {
+        let cur = CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultInputDevice))
         let ins = CoreAudioHW.inputs()
-        guard let target = AudioGuard.inputTarget(current: cur, currentJustConnected: isNew(cur, within: 10),
-                                                  inputs: ins.map(\.name), micOnly: micOnly),
+        guard let target = AudioGuard.inputTarget(current: cur, auto: auto, inputs: ins.map(\.name),
+                                                  builtIn: ins.first { CoreAudioHW.isBuiltIn($0.id) }?.name,
+                                                  micOnly: micOnly, preferBuiltIn: preferBuiltInMic),
               let id = ins.first(where: { $0.name == target })?.id else { return }
         CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultInputDevice, id)
         onRestore?(cur, target)
@@ -190,10 +207,12 @@ final class AudioGuard {
         }
     }
 
-    /// Input to switch back to: a connected mic-only device, when a device that just connected took the input.
-    static func inputTarget(current: String, currentJustConnected: Bool, inputs: [String], micOnly: Set<String>) -> String? {
-        guard currentJustConnected, !micOnly.contains(current) else { return nil }
-        return inputs.first { micOnly.contains($0) }
+    /// Input after a system switch: a connected mic-only device first, else the built-in mic if preferred.
+    static func inputTarget(current: String, auto: Bool, inputs: [String], builtIn: String?,
+                            micOnly: Set<String>, preferBuiltIn: Bool) -> String? {
+        guard auto else { return nil }
+        let target = inputs.first { micOnly.contains($0) } ?? (preferBuiltIn ? builtIn : nil)
+        return target == current ? nil : target
     }
 
     /// Where to send the output instead: the previous device if still there, else the first non-mic-only one.
