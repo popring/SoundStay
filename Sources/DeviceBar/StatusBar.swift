@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import UserNotifications
 import IOKit.ps
 
@@ -124,8 +125,17 @@ final class StatusBar: NSObject, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
+        // Mic-only devices aren't offered as outputs: the guard would switch straight back.
         menu.addItem(header("声音输出"))
-        menu.addItem(info("当前：\(audio.currentOutput)"))
+        let curOut = CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultOutputDevice)
+        for d in CoreAudioHW.outputs() where !audio.micOnly.contains(d.name) {
+            menu.addItem(deviceItem(d, current: curOut, action: #selector(pickOutput(_:))))
+        }
+        menu.addItem(header("声音输入"))
+        let curIn = CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultInputDevice)
+        for d in CoreAudioHW.inputs() {
+            menu.addItem(deviceItem(d, current: curIn, action: #selector(pickInput(_:))))
+        }
         let sub = NSMenu()
         let names = Set(CoreAudioHW.outputs().map(\.name)).union(audio.micOnly).sorted()
         for name in names {
@@ -142,6 +152,24 @@ final class StatusBar: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
+    }
+
+    private func deviceItem(_ d: (id: AudioDeviceID, name: String), current: AudioDeviceID, action: Selector) -> NSMenuItem {
+        let mi = NSMenuItem(title: d.name, action: action, keyEquivalent: "")
+        mi.target = self
+        mi.representedObject = d.id
+        mi.state = d.id == current ? .on : .off
+        return mi
+    }
+
+    @objc private func pickOutput(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? AudioDeviceID else { return }
+        audio.pick(kAudioHardwarePropertyDefaultOutputDevice, id)
+    }
+
+    @objc private func pickInput(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? AudioDeviceID else { return }
+        audio.pick(kAudioHardwarePropertyDefaultInputDevice, id)
     }
 
     @objc private func toggleMicOnly(_ sender: NSMenuItem) {

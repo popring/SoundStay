@@ -114,6 +114,15 @@ final class AudioGuard {
         outputChanged()
     }
 
+    /// A choice made from the menu: never treat it as a newly connected device grabbing the default.
+    func pick(_ sel: AudioObjectPropertySelector, _ id: AudioDeviceID) {
+        firstSeen[CoreAudioHW.name(id)] = .distantPast
+        CoreAudioHW.setDefault(sel, id)
+        if sel == kAudioHardwarePropertyDefaultOutputDevice {
+            CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultSystemOutputDevice, id)
+        }
+    }
+
     func setMicOnly(_ name: String, _ on: Bool) {
         if on { micOnly.insert(name) } else { micOnly.remove(name) }
         if on { outputChanged() }   // it may be the current output right now
