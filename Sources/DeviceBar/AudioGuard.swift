@@ -27,8 +27,8 @@ enum CoreAudioHW {
         return n.takeRetainedValue() as String
     }
 
-    static func outputChannels(_ id: AudioDeviceID) -> Int {
-        var a = addr(kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeOutput)
+    static func channels(_ id: AudioDeviceID, _ scope: AudioObjectPropertyScope) -> Int {
+        var a = addr(kAudioDevicePropertyStreamConfiguration, scope)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(id, &a, 0, nil, &size) == noErr, size > 0 else { return 0 }
         let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
@@ -67,15 +67,22 @@ enum CoreAudioHW {
 
     /// Devices that can play sound, built-in first (the fallback when nothing better is around).
     static func outputs() -> [(id: AudioDeviceID, name: String)] {
-        devices().filter { outputChannels($0) > 0 }
+        devices().filter { channels($0, kAudioObjectPropertyScopeOutput) > 0 }
             .sorted { isBuiltIn($0) && !isBuiltIn($1) }
             .map { ($0, name($0)) }
+    }
+
+    static func inputs() -> [(id: AudioDeviceID, name: String)] {
+        devices().filter { channels($0, kAudioObjectPropertyScopeInput) > 0 }.map { ($0, name($0)) }
     }
 }
 
 /// Keeps "mic-only" devices (e.g. DJI Mic: Bluetooth headset profile, no speaker) from becoming the
 /// sound output. macOS switches output to any headset that connects and has no setting to stop it,
-/// so we watch the default output and switch it straight back. Input is left alone: the mic still works.
+/// so we watch the default output and switch it straight back.
+/// The other half: when headphones connect, macOS also moves the *input* to them. If a mic-only
+/// device is around, input goes back to it — but only for switches right after a device connects,
+/// so picking another mic by hand later still sticks.
 final class AudioGuard {
     private let defaults = UserDefaults.standard
     var onSuggest: ((String) -> Void)?
@@ -103,6 +110,7 @@ final class AudioGuard {
         CoreAudioHW.listen(kAudioHardwarePropertyDevices) { [weak self] in self?.noteNewDevices() }
         CoreAudioHW.listen(kAudioHardwarePropertyDefaultOutputDevice) { [weak self] in self?.outputChanged() }
         CoreAudioHW.listen(kAudioHardwarePropertyDefaultSystemOutputDevice) { [weak self] in self?.systemOutputChanged() }
+        CoreAudioHW.listen(kAudioHardwarePropertyDefaultInputDevice) { [weak self] in self?.inputChanged() }
         outputChanged()
     }
 
@@ -113,8 +121,26 @@ final class AudioGuard {
 
     func decline(_ name: String) { declined.insert(name) }
 
+    /// Inputs and outputs both: AirPods' mic is a separate CoreAudio device from their speaker.
     private func noteNewDevices() {
-        for o in CoreAudioHW.outputs() where firstSeen[o.name] == nil { firstSeen[o.name] = Date() }
+        for id in CoreAudioHW.devices() where firstSeen[CoreAudioHW.name(id)] == nil {
+            firstSeen[CoreAudioHW.name(id)] = Date()
+        }
+    }
+
+    private func isNew(_ name: String, within seconds: TimeInterval) -> Bool {
+        Date().timeIntervalSince(firstSeen[name] ?? Date()) < seconds
+    }
+
+    private func inputChanged() {
+        noteNewDevices()
+        let cur = CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultInputDevice))
+        let ins = CoreAudioHW.inputs()
+        guard let target = AudioGuard.inputTarget(current: cur, currentJustConnected: isNew(cur, within: 10),
+                                                  inputs: ins.map(\.name), micOnly: micOnly),
+              let id = ins.first(where: { $0.name == target })?.id else { return }
+        CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultInputDevice, id)
+        onRestore?(cur, target)
     }
 
     private func outputChanged() {
@@ -138,7 +164,7 @@ final class AudioGuard {
            outs.contains(where: { $0.name == s.by }), !declined.contains(s.by) {
             steal = nil
             onSuggest?(s.by)
-        } else if let prev = lastGood, prev != cur, now.timeIntervalSince(firstSeen[cur] ?? now) < 5 {
+        } else if let prev = lastGood, prev != cur, isNew(cur, within: 5) {
             steal = (cur, prev, now)
         } else {
             steal = nil
@@ -153,6 +179,12 @@ final class AudioGuard {
         if micOnly.contains(CoreAudioHW.name(sys)), !micOnly.contains(CoreAudioHW.name(def)) {
             CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultSystemOutputDevice, def)
         }
+    }
+
+    /// Input to switch back to: a connected mic-only device, when a device that just connected took the input.
+    static func inputTarget(current: String, currentJustConnected: Bool, inputs: [String], micOnly: Set<String>) -> String? {
+        guard currentJustConnected, !micOnly.contains(current) else { return nil }
+        return inputs.first { micOnly.contains($0) }
     }
 
     /// Where to send the output instead: the previous device if still there, else the first non-mic-only one.

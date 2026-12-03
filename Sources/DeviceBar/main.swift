@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import ServiceManagement
 import UserNotifications
 
@@ -48,6 +49,12 @@ func runChecks() -> Never {
     expect(AudioGuard.restoreTarget(lastGood: "Gone", outputs: outs, micOnly: ["DJI Mic"]) == "MacBook Pro Speakers", "previous gone → first (built-in)")
     expect(AudioGuard.restoreTarget(lastGood: nil, outputs: ["DJI Mic"], micOnly: ["DJI Mic"]) == nil, "nothing else → leave it")
 
+    let ins = ["MacBook Pro Microphone", "AirPods", "DJI Mic"]
+    expect(AudioGuard.inputTarget(current: "AirPods", currentJustConnected: true, inputs: ins, micOnly: ["DJI Mic"]) == "DJI Mic", "new headphones took input → back to DJI")
+    expect(AudioGuard.inputTarget(current: "AirPods", currentJustConnected: false, inputs: ins, micOnly: ["DJI Mic"]) == nil, "manual pick later sticks")
+    expect(AudioGuard.inputTarget(current: "AirPods", currentJustConnected: true, inputs: ["AirPods"], micOnly: ["DJI Mic"]) == nil, "DJI not connected → leave it")
+    expect(AudioGuard.inputTarget(current: "DJI Mic", currentJustConnected: true, inputs: ins, micOnly: ["DJI Mic"]) == nil, "already on DJI")
+
     let merged = Battery.merge(classic: [DeviceBattery(name: "Mouse", levels: []),
                                          DeviceBattery(name: "Mic", levels: [BatteryLevel(label: "", percent: 90)])],
                                ble: ["Mouse": 88, "Mic": 10])
@@ -68,6 +75,7 @@ func runDump() -> Never {
     for d in (Battery.mac().map { [$0] } ?? []) + Battery.merge(classic: Battery.classic(), ble: ble.readings) { print("  \(d.name)  \(d.summary)\(d.charging ? " 充电中" : "")") }
     let guardian = AudioGuard()
     print("声音输出：\(guardian.currentOutput)")
+    print("声音输入：\(CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultInputDevice)))")
     print("可输出设备：\(CoreAudioHW.outputs().map(\.name).joined(separator: " / "))")
     print("只当麦克风：\(guardian.micOnly.sorted().joined(separator: " / "))")
     exit(0)

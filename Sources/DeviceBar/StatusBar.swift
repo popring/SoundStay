@@ -135,7 +135,7 @@ final class StatusBar: NSObject, NSMenuDelegate {
             mi.representedObject = name
             sub.addItem(mi)
         }
-        let parent = NSMenuItem(title: "只当麦克风（不让它抢输出）", action: nil, keyEquivalent: "")
+        let parent = NSMenuItem(title: "只当麦克风（不抢输出，耳机连上也保持用它收音）", action: nil, keyEquivalent: "")
         parent.submenu = sub
         menu.addItem(parent)
 
