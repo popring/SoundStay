@@ -65,7 +65,7 @@ func runDump() -> Never {
     ble.refresh()
     RunLoop.main.run(until: Date().addingTimeInterval(3))
     print("电量：")
-    for d in Battery.merge(classic: Battery.classic(), ble: ble.readings) { print("  \(d.name)  \(d.summary)") }
+    for d in (Battery.mac().map { [$0] } ?? []) + Battery.merge(classic: Battery.classic(), ble: ble.readings) { print("  \(d.name)  \(d.summary)\(d.charging ? " 充电中" : "")") }
     let guardian = AudioGuard()
     print("声音输出：\(guardian.currentOutput)")
     print("可输出设备：\(CoreAudioHW.outputs().map(\.name).joined(separator: " / "))")

@@ -1,7 +1,8 @@
 import AppKit
 import UserNotifications
+import IOKit.ps
 
-/// Menu bar icon (lowest battery among connected devices) and its menu.
+/// Menu bar icon (the Mac's battery by default, or any device picked in the menu) and its menu.
 final class StatusBar: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
@@ -21,6 +22,12 @@ final class StatusBar: NSObject, NSMenuDelegate {
         audio.onRestore = { blocked, target in NSLog("output: \(blocked) → \(target)") }
         audio.start()
         refresh()
+        // Instant update on plug / unplug, like the system battery icon this replaces.
+        if let src = IOPSNotificationCreateRunLoopSource({ ctx in
+            Unmanaged<StatusBar>.fromOpaque(ctx!).takeUnretainedValue().refresh()
+        }, Unmanaged.passUnretained(self).toOpaque())?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), src, .defaultMode)
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             self?.ble.refresh()
             self?.refresh()
@@ -28,8 +35,8 @@ final class StatusBar: NSObject, NSMenuDelegate {
     }
 
     private func refresh() {
-        devices = Battery.merge(classic: Battery.classic(), ble: ble.readings)
-        for d in devices {
+        devices = (Battery.mac().map { [$0] } ?? []) + Battery.merge(classic: Battery.classic(), ble: ble.readings)
+        for d in devices where d.notify {
             for l in d.levels where l.alerts {
                 let key = d.name + "/" + l.label
                 let (threshold, state) = Battery.crossed(percent: l.percent, alreadyAt: alerted[key])
@@ -42,9 +49,12 @@ final class StatusBar: NSObject, NSMenuDelegate {
 
     private func render() {
         guard let button = item.button else { return }
-        let low = devices.compactMap(\.lowest).min()
+        // The picked device, or the Mac when it isn't connected right now.
+        let shown = devices.first { $0.name == barDevice } ?? devices.first { $0.name == Battery.macName }
+        let low = shown?.lowest
         let symbol: String
         switch low ?? 100 {
+        case _ where shown?.charging == true: symbol = "battery.100percent.bolt"
         case ...10: symbol = "battery.0percent"
         case ...25: symbol = "battery.25percent"
         case ...50: symbol = "battery.50percent"
@@ -56,6 +66,18 @@ final class StatusBar: NSObject, NSMenuDelegate {
         button.image = image
         button.imagePosition = .imageLeading
         button.title = low.map { " \($0)%" } ?? ""
+        button.toolTip = shown?.name
+    }
+
+    /// Device name shown in the menu bar; nil = this Mac.
+    private var barDevice: String? {
+        get { UserDefaults.standard.string(forKey: "barDevice") }
+        set { UserDefaults.standard.set(newValue, forKey: "barDevice") }
+    }
+
+    @objc private func pickBarDevice(_ sender: NSMenuItem) {
+        barDevice = sender.representedObject as? String
+        render()
     }
 
     private func notifyLow(device: String, level: BatteryLevel, threshold: Int) {
@@ -89,9 +111,17 @@ final class StatusBar: NSObject, NSMenuDelegate {
         refresh()
         menu.removeAllItems()
 
-        menu.addItem(header("设备电量"))
-        if devices.isEmpty { menu.addItem(info("没有连接的蓝牙设备")) }
-        for d in devices { menu.addItem(info("\(d.name)    \(d.summary)")) }
+        menu.addItem(header("设备电量（勾选的显示在菜单栏）"))
+        if devices.isEmpty { menu.addItem(info("没有读到任何设备")) }
+        let shownName = devices.contains { $0.name == barDevice } ? barDevice! : Battery.macName
+        for d in devices {
+            let mi = NSMenuItem(title: "\(d.name)    \(d.summary)\(d.charging ? " ⚡︎" : "")",
+                                action: #selector(pickBarDevice(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = d.name
+            mi.state = d.name == shownName ? .on : .off
+            menu.addItem(mi)
+        }
 
         menu.addItem(.separator())
         menu.addItem(header("声音输出"))

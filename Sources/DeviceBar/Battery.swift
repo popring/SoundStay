@@ -1,6 +1,7 @@
 import Foundation
 import IOBluetooth
 import CoreBluetooth
+import IOKit.ps
 
 struct BatteryLevel {
     var label: String      // "" for single-battery devices, 左 / 右 / 盒 for AirPods-style
@@ -11,6 +12,8 @@ struct BatteryLevel {
 struct DeviceBattery {
     var name: String
     var levels: [BatteryLevel]
+    var charging = false
+    var notify = true   // the Mac warns about its own battery; don't double up
 
     var lowest: Int? { levels.filter(\.alerts).map(\.percent).min() }
     var summary: String {
@@ -19,6 +22,24 @@ struct DeviceBattery {
 }
 
 enum Battery {
+    static let macName = "这台 Mac"
+
+    /// The Mac's internal battery; nil on desktops.
+    static func mac() -> DeviceBattery? {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+        for ps in list {
+            guard let d = IOPSGetPowerSourceDescription(info, ps)?.takeUnretainedValue() as? [String: Any],
+                  d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+                  let cur = d[kIOPSCurrentCapacityKey] as? Int,
+                  let max = d[kIOPSMaxCapacityKey] as? Int, max > 0 else { continue }
+            return DeviceBattery(name: macName, levels: [BatteryLevel(label: "", percent: cur * 100 / max)],
+                                 charging: d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue,
+                                 notify: false)
+        }
+        return nil
+    }
+
     /// Connected Bluetooth devices, with what macOS itself knows about their battery.
     /// The batteryPercent* properties are private (they back the Control Center readout):
     /// they cover AirPods and HFP headsets such as the DJI Mic. Guarded by responds(to:)
