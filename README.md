@@ -1,0 +1,21 @@
+# DeviceBar
+
+macOS 菜单栏小工具：
+
+1. **外接设备电量**：菜单栏显示已连接蓝牙设备里最低的电量，菜单里逐个列出；低于 20%、10% 各发一次通知，充到 25% 以上重新计。
+   - AirPods / 蓝牙耳机 / DJI Mic 这类 HFP 设备：读 IOBluetooth 的 `batteryPercent*`（控制中心用的同一份数据，私有属性）
+   - 第三方 BLE 鼠标键盘：CoreBluetooth 标准电池服务（0x180F / 0x2A19）
+2. **麦克风不抢声音输出**：「只当麦克风」名单里的设备成为默认输出时，自动切回上一个输出设备（不在了就切内建扬声器），麦克风输入不动。名单在菜单里勾选；新设备一连上就抢走输出、10 秒内又被你手动切回，会弹窗问要不要加进名单。
+
+## 安装
+
+```bash
+./scripts/bundle.sh && cp -R build/DeviceBar.app ~/Applications/ && open ~/Applications/DeviceBar.app
+```
+
+首次打开会要蓝牙和通知权限，都点允许。装在 Applications 下首次运行会自动加开机启动。
+
+## 调试
+
+- `.build/release/DeviceBar --dump`：打印电量和声音设备
+- `.build/release/DeviceBar --check`：跑判断逻辑的自检

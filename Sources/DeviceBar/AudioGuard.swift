@@ -1,0 +1,164 @@
+import Foundation
+import CoreAudio
+
+/// Thin CoreAudio wrappers: device list, names, output channels, default devices.
+enum CoreAudioHW {
+    static let system = AudioObjectID(kAudioObjectSystemObject)
+
+    private static func addr(_ sel: AudioObjectPropertySelector,
+                             _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    }
+
+    static func devices() -> [AudioDeviceID] {
+        var a = addr(kAudioHardwarePropertyDevices)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &a, 0, nil, &size) == noErr else { return [] }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(system, &a, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids
+    }
+
+    static func name(_ id: AudioDeviceID) -> String {
+        var a = addr(kAudioObjectPropertyName)
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var name: Unmanaged<CFString>?
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &name) == noErr, let n = name else { return "?" }
+        return n.takeRetainedValue() as String
+    }
+
+    static func outputChannels(_ id: AudioDeviceID) -> Int {
+        var a = addr(kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeOutput)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &a, 0, nil, &size) == noErr, size > 0 else { return 0 }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, raw) == noErr else { return 0 }
+        return UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+            .reduce(0) { $0 + Int($1.mNumberChannels) }
+    }
+
+    static func isBuiltIn(_ id: AudioDeviceID) -> Bool {
+        var a = addr(kAudioDevicePropertyTransportType)
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        var t: UInt32 = 0
+        return AudioObjectGetPropertyData(id, &a, 0, nil, &size, &t) == noErr && t == kAudioDeviceTransportTypeBuiltIn
+    }
+
+    static func getDefault(_ sel: AudioObjectPropertySelector) -> AudioDeviceID {
+        var a = addr(sel)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var id = AudioDeviceID(0)
+        AudioObjectGetPropertyData(system, &a, 0, nil, &size, &id)
+        return id
+    }
+
+    @discardableResult
+    static func setDefault(_ sel: AudioObjectPropertySelector, _ id: AudioDeviceID) -> Bool {
+        var a = addr(sel)
+        var id = id
+        return AudioObjectSetPropertyData(system, &a, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size), &id) == noErr
+    }
+
+    static func listen(_ sel: AudioObjectPropertySelector, _ block: @escaping () -> Void) {
+        var a = addr(sel)
+        AudioObjectAddPropertyListenerBlock(system, &a, .main) { _, _ in block() }
+    }
+
+    /// Devices that can play sound, built-in first (the fallback when nothing better is around).
+    static func outputs() -> [(id: AudioDeviceID, name: String)] {
+        devices().filter { outputChannels($0) > 0 }
+            .sorted { isBuiltIn($0) && !isBuiltIn($1) }
+            .map { ($0, name($0)) }
+    }
+}
+
+/// Keeps "mic-only" devices (e.g. DJI Mic: Bluetooth headset profile, no speaker) from becoming the
+/// sound output. macOS switches output to any headset that connects and has no setting to stop it,
+/// so we watch the default output and switch it straight back. Input is left alone: the mic still works.
+final class AudioGuard {
+    private let defaults = UserDefaults.standard
+    var onSuggest: ((String) -> Void)?
+    var onRestore: ((String, String) -> Void)?   // (blocked device, restored to)
+
+    private var lastGood: String?
+    private var firstSeen: [String: Date] = [:]
+    private var steal: (by: String, from: String, at: Date)?
+
+    /// Matched by device name: readable in the menu, stable across reconnects.
+    var micOnly: Set<String> {
+        get { Set(defaults.stringArray(forKey: "micOnly") ?? ["DJI Mic Mini-22C75A"]) }
+        set { defaults.set(newValue.sorted(), forKey: "micOnly") }
+    }
+    /// Devices the user said "no" to; never asked again.
+    private var declined: Set<String> {
+        get { Set(defaults.stringArray(forKey: "micOnlyDeclined") ?? []) }
+        set { defaults.set(newValue.sorted(), forKey: "micOnlyDeclined") }
+    }
+
+    var currentOutput: String { CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultOutputDevice)) }
+
+    func start() {
+        for o in CoreAudioHW.outputs() { firstSeen[o.name] = .distantPast }
+        CoreAudioHW.listen(kAudioHardwarePropertyDevices) { [weak self] in self?.noteNewDevices() }
+        CoreAudioHW.listen(kAudioHardwarePropertyDefaultOutputDevice) { [weak self] in self?.outputChanged() }
+        CoreAudioHW.listen(kAudioHardwarePropertyDefaultSystemOutputDevice) { [weak self] in self?.systemOutputChanged() }
+        outputChanged()
+    }
+
+    func setMicOnly(_ name: String, _ on: Bool) {
+        if on { micOnly.insert(name) } else { micOnly.remove(name) }
+        if on { outputChanged() }   // it may be the current output right now
+    }
+
+    func decline(_ name: String) { declined.insert(name) }
+
+    private func noteNewDevices() {
+        for o in CoreAudioHW.outputs() where firstSeen[o.name] == nil { firstSeen[o.name] = Date() }
+    }
+
+    private func outputChanged() {
+        noteNewDevices()
+        let cur = currentOutput
+        let outs = CoreAudioHW.outputs()
+
+        if micOnly.contains(cur) {
+            guard let target = AudioGuard.restoreTarget(lastGood: lastGood, outputs: outs.map(\.name), micOnly: micOnly),
+                  let id = outs.first(where: { $0.name == target })?.id else { return }
+            CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultOutputDevice, id)
+            CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultSystemOutputDevice, id)
+            onRestore?(cur, target)
+            return
+        }
+
+        // Learning: a device that just connected took the output, and within 10s the user put it
+        // back by hand while that device is still connected → offer to mark it mic-only.
+        let now = Date()
+        if let s = steal, now.timeIntervalSince(s.at) < 10, cur == s.from,
+           outs.contains(where: { $0.name == s.by }), !declined.contains(s.by) {
+            steal = nil
+            onSuggest?(s.by)
+        } else if let prev = lastGood, prev != cur, now.timeIntervalSince(firstSeen[cur] ?? now) < 5 {
+            steal = (cur, prev, now)
+        } else {
+            steal = nil
+        }
+        lastGood = cur
+    }
+
+    /// Alert sounds follow a separate "system output" device; keep it off mic-only devices too.
+    private func systemOutputChanged() {
+        let sys = CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultSystemOutputDevice)
+        let def = CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultOutputDevice)
+        if micOnly.contains(CoreAudioHW.name(sys)), !micOnly.contains(CoreAudioHW.name(def)) {
+            CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultSystemOutputDevice, def)
+        }
+    }
+
+    /// Where to send the output instead: the previous device if still there, else the first non-mic-only one.
+    static func restoreTarget(lastGood: String?, outputs: [String], micOnly: Set<String>) -> String? {
+        let ok = outputs.filter { !micOnly.contains($0) }
+        if let l = lastGood, ok.contains(l) { return l }
+        return ok.first
+    }
+}
