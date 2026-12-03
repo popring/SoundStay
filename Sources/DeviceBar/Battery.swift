@@ -4,9 +4,10 @@ import CoreBluetooth
 import IOKit.ps
 
 struct BatteryLevel {
-    var label: String      // "" for single-battery devices, 左 / 右 / 盒 for AirPods-style
+    var label: String      // "" for single-battery devices, left / right / case for AirPods-style
     var percent: Int
-    var alerts: Bool { label != "盒" }   // a draining case isn't worth a nag
+    var isCase = false
+    var alerts: Bool { !isCase }   // a draining case isn't worth a nag
 }
 
 struct DeviceBattery {
@@ -22,7 +23,7 @@ struct DeviceBattery {
 }
 
 enum Battery {
-    static let macName = "这台 Mac"
+    static let macName = L("这台 Mac", "This Mac")
 
     /// The Mac's internal battery; nil on desktops.
     static func mac() -> DeviceBattery? {
@@ -56,8 +57,9 @@ enum Battery {
                     return (d.value(forKey: key) as? NSNumber)?.intValue ?? 0
                 }
                 var levels: [BatteryLevel] = []
-                for (key, label) in [("batteryPercentLeft", "左"), ("batteryPercentRight", "右"), ("batteryPercentCase", "盒")] where v(key) > 0 {
-                    levels.append(BatteryLevel(label: label, percent: v(key)))
+                for (key, label) in [("batteryPercentLeft", L("左", "L")), ("batteryPercentRight", L("右", "R")),
+                                     ("batteryPercentCase", L("盒", "Case"))] where v(key) > 0 {
+                    levels.append(BatteryLevel(label: label, percent: v(key), isCase: key == "batteryPercentCase"))
                 }
                 if levels.isEmpty, v("batteryPercentSingle") > 0 {
                     levels.append(BatteryLevel(label: "", percent: v("batteryPercentSingle")))

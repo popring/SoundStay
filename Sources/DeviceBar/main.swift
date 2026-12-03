@@ -83,13 +83,13 @@ func runDump() -> Never {
     RunLoop.main.run(until: Date().addingTimeInterval(2))   // let CoreBluetooth power on and connect
     ble.refresh()
     RunLoop.main.run(until: Date().addingTimeInterval(3))
-    print("电量：")
-    for d in (Battery.mac().map { [$0] } ?? []) + Battery.merge(classic: Battery.classic(), ble: ble.readings) { print("  \(d.name)  \(d.summary)\(d.charging ? " 充电中" : "")") }
+    print("Battery:")
+    for d in (Battery.mac().map { [$0] } ?? []) + Battery.merge(classic: Battery.classic(), ble: ble.readings) { print("  \(d.name)  \(d.summary)\(d.charging ? " charging" : "")") }
     let guardian = AudioGuard()
-    print("声音输出：\(guardian.currentOutput)")
-    print("声音输入：\(CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultInputDevice)))")
-    print("可输出设备：\(CoreAudioHW.outputs().map(\.name).joined(separator: " / "))")
-    print("只当麦克风：\(guardian.micOnly.sorted().joined(separator: " / "))")
+    print("Output: \(guardian.currentOutput)")
+    print("Input: \(CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultInputDevice)))")
+    print("Output devices: \(CoreAudioHW.outputs().map(\.name).joined(separator: " / "))")
+    print("Mic only: \(guardian.micOnly.sorted().joined(separator: " / "))")
     exit(0)
 }
 

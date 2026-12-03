@@ -95,7 +95,7 @@ final class AudioGuard {
 
     /// Matched by device name: readable in the menu, stable across reconnects.
     var micOnly: Set<String> {
-        get { Set(defaults.stringArray(forKey: "micOnly") ?? ["DJI Mic Mini-22C75A"]) }
+        get { Set(defaults.stringArray(forKey: "micOnly") ?? []) }
         set { defaults.set(newValue.sorted(), forKey: "micOnly") }
     }
     /// Devices the user said "no" to; never asked again.

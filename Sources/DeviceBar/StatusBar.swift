@@ -62,7 +62,7 @@ final class StatusBar: NSObject, NSMenuDelegate {
         case ...75: symbol = "battery.75percent"
         default:    symbol = "battery.100percent"
         }
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "设备电量")
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: L("设备电量", "Device battery"))
         image?.isTemplate = true
         button.image = image
         button.imagePosition = .imageLeading
@@ -110,8 +110,8 @@ final class StatusBar: NSObject, NSMenuDelegate {
     private func notifyLow(device: String, level: BatteryLevel, threshold: Int) {
         guard Bundle.main.bundleIdentifier != nil else { return }   // bare `swift run`: no bundle, no notifications
         let content = UNMutableNotificationContent()
-        content.title = "\(device)\(level.label.isEmpty ? "" : " " + level.label) 电量 \(level.percent)%"
-        content.body = "低于 \(threshold)%，记得充电"
+        content.title = "\(device)\(level.label.isEmpty ? "" : " " + level.label) " + L("电量", "battery") + " \(level.percent)%"
+        content.body = L("低于 \(threshold)%，记得充电", "Below \(threshold)% — time to charge")
         content.sound = .default
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: "\(device)/\(level.label)/\(threshold)", content: content, trigger: nil))
@@ -120,10 +120,11 @@ final class StatusBar: NSObject, NSMenuDelegate {
     private func askMicOnly(_ name: String) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "把「\(name)」设为只当麦克风？"
-        alert.informativeText = "它一连上就抢走了声音输出，你又手动切了回去。设好以后，它再连上时输出会自动切回原来的设备，它的麦克风照常能用。之后可以在菜单里改。"
-        alert.addButton(withTitle: "设为只当麦克风")
-        alert.addButton(withTitle: "不用")
+        alert.messageText = L("把「\(name)」设为只当麦克风？", "Use \(name) as a microphone only?")
+        alert.informativeText = L("它一连上就抢走了声音输出，你又手动切了回去。设好以后，它再连上时输出会自动切回原来的设备，它的麦克风照常能用。之后可以在菜单里改。",
+                                  "It took over the sound output when it connected, and you switched back by hand. Once set, the output goes straight back to your previous device whenever it connects; its microphone keeps working. You can change this in the menu.")
+        alert.addButton(withTitle: L("设为只当麦克风", "Mic Only"))
+        alert.addButton(withTitle: L("不用", "No Thanks"))
         if alert.runModal() == .alertFirstButtonReturn {
             audio.setMicOnly(name, true)
         } else {
@@ -138,8 +139,8 @@ final class StatusBar: NSObject, NSMenuDelegate {
         refresh()
         menu.removeAllItems()
 
-        menu.addItem(header("设备电量（勾选的显示在菜单栏）"))
-        if devices.isEmpty { menu.addItem(info("没有读到任何设备")) }
+        menu.addItem(header(L("设备电量（勾选的显示在菜单栏）", "Battery (checked one shows in the menu bar)")))
+        if devices.isEmpty { menu.addItem(info(L("没有读到任何设备", "No devices found"))) }
         let shownName = devices.contains { $0.name == barDevice } ? barDevice! : Battery.macName
         for d in devices {
             let mi = NSMenuItem(title: "\(d.name)    \(d.summary)\(d.charging ? " ⚡︎" : "")",
@@ -151,14 +152,14 @@ final class StatusBar: NSObject, NSMenuDelegate {
         }
         let alerts = NSMenu()
         for line in [10, 20, 30] {
-            let mi = NSMenuItem(title: "低于 \(line)% 和 \(line / 2)% 时提醒", action: #selector(pickAlertLine(_:)), keyEquivalent: "")
+            let mi = NSMenuItem(title: L("低于 \(line)% 和 \(line / 2)% 时提醒", "Alert below \(line)% and \(line / 2)%"), action: #selector(pickAlertLine(_:)), keyEquivalent: "")
             mi.target = self
             mi.tag = line
             mi.state = line == alertLine ? .on : .off
             alerts.addItem(mi)
         }
         alerts.addItem(.separator())
-        alerts.addItem(header("提醒这些设备"))
+        alerts.addItem(header(L("提醒这些设备", "Alert for these devices")))
         for d in devices where d.notify {
             let mi = NSMenuItem(title: d.name, action: #selector(toggleMuted(_:)), keyEquivalent: "")
             mi.target = self
@@ -166,23 +167,23 @@ final class StatusBar: NSObject, NSMenuDelegate {
             mi.state = muted.contains(d.name) ? .off : .on
             alerts.addItem(mi)
         }
-        let alertsItem = NSMenuItem(title: "低电量提醒", action: nil, keyEquivalent: "")
+        let alertsItem = NSMenuItem(title: L("低电量提醒", "Low Battery Alerts"), action: nil, keyEquivalent: "")
         alertsItem.submenu = alerts
         menu.addItem(alertsItem)
 
         menu.addItem(.separator())
         // Mic-only devices aren't offered as outputs: the guard would switch straight back.
-        menu.addItem(header("声音输出"))
+        menu.addItem(header(L("声音输出", "Sound Output")))
         let curOut = CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultOutputDevice)
         for d in CoreAudioHW.outputs() where !audio.micOnly.contains(d.name) {
             menu.addItem(deviceItem(d, current: curOut, action: #selector(pickOutput(_:))))
         }
-        menu.addItem(header("声音输入"))
+        menu.addItem(header(L("声音输入", "Sound Input")))
         let curIn = CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultInputDevice)
         for d in CoreAudioHW.inputs() {
             menu.addItem(deviceItem(d, current: curIn, action: #selector(pickInput(_:))))
         }
-        let builtIn = NSMenuItem(title: "耳机连上时用内建麦收音（保住耳机音质）", action: #selector(togglePreferBuiltIn(_:)), keyEquivalent: "")
+        let builtIn = NSMenuItem(title: L("耳机连上时用内建麦收音（保住耳机音质）", "Record with Built-in Mic When Headphones Connect (keeps their sound quality)"), action: #selector(togglePreferBuiltIn(_:)), keyEquivalent: "")
         builtIn.target = self
         builtIn.state = audio.preferBuiltInMic ? .on : .off
         menu.addItem(builtIn)
@@ -195,12 +196,12 @@ final class StatusBar: NSObject, NSMenuDelegate {
             mi.representedObject = name
             sub.addItem(mi)
         }
-        let parent = NSMenuItem(title: "只当麦克风（不抢输出，耳机连上也保持用它收音）", action: nil, keyEquivalent: "")
+        let parent = NSMenuItem(title: L("只当麦克风（不抢输出，耳机连上也保持用它收音）", "Mic Only (never the output; stays the input when headphones connect)"), action: nil, keyEquivalent: "")
         parent.submenu = sub
         menu.addItem(parent)
 
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: L("退出", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
     }
 
