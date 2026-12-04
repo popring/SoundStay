@@ -2,29 +2,27 @@
 
 **English** | [中文](README.zh-CN.md)
 
-**Your Bluetooth devices' battery in the menu bar — and a Bluetooth mic that stops hijacking your headphones.**
+**Every Bluetooth device's battery in the menu bar, and sound that stays on the device you picked.**
 
-A tiny macOS menu bar app for two everyday annoyances:
+A tiny macOS menu bar app that can replace the system battery icon:
 
-1. **Battery of everything that's connected.** macOS hides most peripherals' battery levels and warns far too late. DeviceBar shows your Mac's battery in the menu bar (it can replace the system battery icon), lists every connected Bluetooth device with its level, and notifies you before they run flat.
-2. **Sound devices that switch on their own.** Connect a Bluetooth microphone such as a DJI Mic and macOS routes your *sound output* to it — a device with no speaker. Put on headphones afterwards and macOS moves your *input* to their mic too. DeviceBar puts both back, and lets you switch input and output right from the menu bar.
+1. **Battery of everything that's connected.** macOS hides most peripherals' battery levels and warns far too late. DeviceBar shows your Mac's battery in the menu bar, lists every connected Bluetooth device with its level, and notifies you before they run flat.
+2. **Sound devices that switch on their own.** Connect headphones or a Bluetooth mic and macOS moves your output or input to it, whether you wanted that or not. Lock the output and input, and they stay where you put them.
 
 ## Features
 
 **Battery**
-- Menu bar shows this Mac's battery by default (with a bolt while on power). Click any device in the menu to show it in the menu bar instead.
+- Menu bar shows this Mac's battery by default. Click any device in the menu to show it there instead.
+- Four menu bar styles: Classic (looks like the system icon), Capsule, Ring and Number. The last three turn red when low and green while charging.
 - Lists every connected Bluetooth device: AirPods (left / right / case), headsets and mics that report battery to macOS (e.g. DJI Mic), and third-party BLE mice / keyboards that expose the standard Battery Service.
-- Low-battery notifications at 10 / 20 / 30% (pick one; default 20%) and again at half of it. They re-arm once the device is charged. Alerts can be turned off per device.
+- Low-battery notifications at 10 / 20 / 30% (default 20%) and again at half of it. They re-arm once the device is charged. Alerts can be turned off per device.
 
 **Sound**
-- **Mic Only list**: devices on it never become the sound output; if macOS switches output to one, DeviceBar switches it straight back to your previous output. Their microphone keeps working.
-- **Input stays where you want it**: when headphones connect and macOS moves the input to them, the input goes back to your Mic Only device if it's connected.
-- **Optional: record with the built-in mic when headphones connect.** Bluetooth headphones drop to low-quality "call" audio while their mic is in use; with this on (and no Mic Only device around), the input goes to the built-in mic so the headphones keep full quality. Off by default, which keeps macOS's behavior.
-- Only *automatic* switches are corrected (right after a device connects or disconnects). Anything you pick yourself, from the menu or System Settings, is left alone.
-- If a newly connected device grabs the output and you switch back by hand within 10 seconds, DeviceBar offers to add it to the Mic Only list.
-- Switch input / output devices directly from the menu.
+- Switch input / output devices right from the menu.
+- **Lock sound output / Lock sound input** (both off by default, which keeps macOS's behavior). Once locked, a newly connected device can't take over: DeviceBar switches straight back. Whatever you pick in the menu or System Settings becomes the new lock.
+- If the locked device disconnects, sound falls back to the device you picked before it that's still connected, not to whatever macOS chose. Example: lock the input on your mic; put on AirPods and the input stays on the mic; unplug the mic and it goes to the built-in mic you used before, so the AirPods keep full sound quality.
 
-The UI follows your system language (Chinese or English). To set it for DeviceBar alone: System Settings → General → Language & Region → Applications.
+**Settings** (menu → Settings…, ⌘,): launch at login, language (System / 中文 / English), menu bar style, alerts, sound locks.
 
 ## Why does a Bluetooth mic count as headphones?
 

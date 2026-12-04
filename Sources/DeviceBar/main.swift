@@ -44,24 +44,17 @@ func runChecks() -> Never {
     r = Battery.crossed(percent: 30, alreadyAt: 10)
     expect(r.alert == nil && r.state == nil, "recharged re-arms")
 
-    let outs = ["MacBook Pro Speakers", "DJI Mic", "AirPods"]
-    expect(AudioGuard.restoreTarget(lastGood: "AirPods", outputs: outs, micOnly: ["DJI Mic"]) == "AirPods", "back to previous")
-    expect(AudioGuard.restoreTarget(lastGood: "Gone", outputs: outs, micOnly: ["DJI Mic"]) == "MacBook Pro Speakers", "previous gone → first (built-in)")
-    expect(AudioGuard.restoreTarget(lastGood: nil, outputs: ["DJI Mic"], micOnly: ["DJI Mic"]) == nil, "nothing else → leave it")
-
-    let mac = "MacBook Pro Microphone", dji: Set<String> = ["DJI Mic"]
-    let ins = [mac, "AirPods", "DJI Mic"]
-    func target(_ cur: String, auto: Bool = true, inputs: [String] = ins, builtIn: Bool = false) -> String? {
-        AudioGuard.inputTarget(current: cur, auto: auto, inputs: inputs, builtIn: mac, micOnly: dji, preferBuiltIn: builtIn)
-    }
-    expect(target("AirPods") == "DJI Mic", "headphones took input → back to DJI")
-    expect(target("AirPods", builtIn: true) == "DJI Mic", "DJI beats built-in")
-    expect(target("AirPods", auto: false) == nil, "manual pick sticks")
-    expect(target("AirPods", auto: false, builtIn: true) == nil, "manual pick sticks with built-in on")
-    expect(target("DJI Mic") == nil, "already on DJI")
-    expect(target("AirPods", inputs: [mac, "AirPods"]) == nil, "no DJI, built-in off → macOS behavior")
-    expect(target("AirPods", inputs: [mac, "AirPods"], builtIn: true) == mac, "no DJI, built-in on → built-in")
-    expect(target(mac, inputs: [mac, "AirPods"], builtIn: true) == nil, "already on built-in")
+    // Locks: the most recent pick that's connected wins; nothing connected → leave macOS alone.
+    let spk = "MacBook Pro Speakers", mac = "MacBook Pro Microphone", dji = "DJI Mic", pods = "AirPods"
+    expect(AudioGuard.lockTarget(current: dji, history: [pods, spk], present: [spk, dji]) == spk, "mic took output, AirPods gone → speakers")
+    expect(AudioGuard.lockTarget(current: dji, history: [pods, spk], present: [spk, dji, pods]) == pods, "mic took output → back to AirPods")
+    expect(AudioGuard.lockTarget(current: pods, history: [dji, mac], present: [mac, pods, dji]) == dji, "headphones took input → back to DJI")
+    expect(AudioGuard.lockTarget(current: pods, history: [dji, mac], present: [mac, pods]) == mac, "no DJI → built-in mic, not the headphones'")
+    expect(AudioGuard.lockTarget(current: dji, history: [dji, mac], present: [mac, dji]) == nil, "already on the lock")
+    expect(AudioGuard.lockTarget(current: pods, history: [], present: [mac, pods]) == nil, "no picks yet → leave it")
+    expect(AudioGuard.lockTarget(current: pods, history: ["Gone"], present: [mac, pods]) == nil, "no pick connected → leave it")
+    expect(AudioGuard.remembering(mac, in: [dji, mac]) == [mac, dji], "pick moves to front, no duplicate")
+    expect(AudioGuard.remembering("x", in: (1...8).map(String.init)).count == 8, "history capped at 8")
 
     expect(Battery.crossed(percent: 29, alreadyAt: nil, line: 30).alert == 30, "custom line 30")
     expect(Battery.crossed(percent: 14, alreadyAt: 30, line: 30).alert == 15, "second alert at half")
@@ -86,10 +79,12 @@ func runDump() -> Never {
     print("Battery:")
     for d in (Battery.mac().map { [$0] } ?? []) + Battery.merge(classic: Battery.classic(), ble: ble.readings) { print("  \(d.name)  \(d.summary)\(d.charging ? " charging" : "")") }
     let guardian = AudioGuard()
-    print("Output: \(guardian.currentOutput)")
-    print("Input: \(CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultInputDevice)))")
+    print("Output: \(guardian.current(AudioGuard.output))")
+    print("Input: \(guardian.current(AudioGuard.input))")
     print("Output devices: \(CoreAudioHW.outputs().map(\.name).joined(separator: " / "))")
-    print("Mic only: \(guardian.micOnly.sorted().joined(separator: " / "))")
+    for side in [AudioGuard.output, AudioGuard.input] {
+        print("Lock \(side.key): \(guardian.isLocked(side) ? "on" : "off"), picks: \(guardian.history(side).joined(separator: " → "))")
+    }
     exit(0)
 }
 

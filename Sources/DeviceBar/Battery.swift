@@ -23,7 +23,7 @@ struct DeviceBattery {
 }
 
 enum Battery {
-    static let macName = L("这台 Mac", "This Mac")
+    static var macName: String { L("这台 Mac", "This Mac") }
 
     /// The Mac's internal battery; nil on desktops.
     static func mac() -> DeviceBattery? {

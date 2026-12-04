@@ -77,66 +77,61 @@ enum CoreAudioHW {
     }
 }
 
-/// Keeps "mic-only" devices (e.g. DJI Mic: Bluetooth headset profile, no speaker) from becoming the
-/// sound output. macOS switches output to any headset that connects and has no setting to stop it,
-/// so we watch the default output and switch it straight back.
-/// The other half: when headphones connect, macOS also moves the *input* to them. If a mic-only
-/// device is around, input goes back to it — but only for switches right after a device connects,
-/// so picking another mic by hand later still sticks.
+/// Optional lock on the sound output and input. Off (default) = macOS behavior, untouched.
+/// On: the device you picked stays put. When macOS switches on its own (a device just connected,
+/// or one just went away), we switch back to the most recent device you picked by hand that is
+/// still connected. Picks by hand — from this menu or System Settings — become the new lock.
 final class AudioGuard {
     private let defaults = UserDefaults.standard
-    var onSuggest: ((String) -> Void)?
-    var onRestore: ((String, String) -> Void)?   // (blocked device, restored to)
-
-    private var lastGood: String?
     private var firstSeen: [String: Date] = [:]
-    private var steal: (by: String, from: String, at: Date)?
     private var lastRemoval = Date.distantPast
 
-    /// Matched by device name: readable in the menu, stable across reconnects.
-    var micOnly: Set<String> {
-        get { Set(defaults.stringArray(forKey: "micOnly") ?? []) }
-        set { defaults.set(newValue.sorted(), forKey: "micOnly") }
+    struct Side {
+        let sel: AudioObjectPropertySelector
+        let key: String   // "Output" / "Input": lockOutput, outputHistory, …
+        var list: () -> [(id: AudioDeviceID, name: String)]
     }
-    /// Devices the user said "no" to; never asked again.
-    private var declined: Set<String> {
-        get { Set(defaults.stringArray(forKey: "micOnlyDeclined") ?? []) }
-        set { defaults.set(newValue.sorted(), forKey: "micOnlyDeclined") }
+    static let output = Side(sel: kAudioHardwarePropertyDefaultOutputDevice, key: "Output", list: CoreAudioHW.outputs)
+    static let input = Side(sel: kAudioHardwarePropertyDefaultInputDevice, key: "Input", list: CoreAudioHW.inputs)
+
+    func isLocked(_ side: Side) -> Bool { defaults.bool(forKey: "lock" + side.key) }
+
+    func setLocked(_ side: Side, _ on: Bool) {
+        defaults.set(on, forKey: "lock" + side.key)
+        if on { remember(side, current(side)) }   // turning it on locks what's playing / recording now
     }
 
-    /// No mic-only device around: record with the built-in mic instead of the headphones' own,
-    /// which keeps Bluetooth headphones out of the low-quality call profile. Off = macOS behavior.
-    var preferBuiltInMic: Bool {
-        get { defaults.bool(forKey: "preferBuiltInMic") }
-        set { defaults.set(newValue, forKey: "preferBuiltInMic"); if newValue { applyInputRule() } }
+    /// Picked by hand, most recent first. Matched by name: stable across reconnects.
+    func history(_ side: Side) -> [String] { defaults.stringArray(forKey: side.key.lowercased() + "History") ?? [] }
+    private func remember(_ side: Side, _ name: String) {
+        defaults.set(AudioGuard.remembering(name, in: history(side)), forKey: side.key.lowercased() + "History")
     }
 
-    var currentOutput: String { CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultOutputDevice)) }
+    func current(_ side: Side) -> String { CoreAudioHW.name(CoreAudioHW.getDefault(side.sel)) }
 
     func start() {
+        migrate()
         for id in CoreAudioHW.devices() { firstSeen[CoreAudioHW.name(id)] = .distantPast }
-        CoreAudioHW.listen(kAudioHardwarePropertyDevices) { [weak self] in self?.noteNewDevices() }
-        CoreAudioHW.listen(kAudioHardwarePropertyDefaultOutputDevice) { [weak self] in self?.outputChanged() }
+        CoreAudioHW.listen(kAudioHardwarePropertyDevices) { [weak self] in self?.devicesChanged() }
+        CoreAudioHW.listen(kAudioHardwarePropertyDefaultOutputDevice) { [weak self] in self?.defaultChanged(AudioGuard.output) }
+        CoreAudioHW.listen(kAudioHardwarePropertyDefaultInputDevice) { [weak self] in self?.defaultChanged(AudioGuard.input) }
         CoreAudioHW.listen(kAudioHardwarePropertyDefaultSystemOutputDevice) { [weak self] in self?.systemOutputChanged() }
-        CoreAudioHW.listen(kAudioHardwarePropertyDefaultInputDevice) { [weak self] in self?.inputChanged() }
-        outputChanged()
     }
 
-    /// A choice made from the menu: never treat it as a newly connected device grabbing the default.
-    func pick(_ sel: AudioObjectPropertySelector, _ id: AudioDeviceID) {
-        firstSeen[CoreAudioHW.name(id)] = .distantPast
-        CoreAudioHW.setDefault(sel, id)
-        if sel == kAudioHardwarePropertyDefaultOutputDevice {
+    /// A choice made from the menu: the new lock, never mistaken for a device grabbing the default.
+    func pick(_ side: Side, _ id: AudioDeviceID) {
+        let name = CoreAudioHW.name(id)
+        firstSeen[name] = .distantPast
+        remember(side, name)
+        set(side, id)
+    }
+
+    private func set(_ side: Side, _ id: AudioDeviceID) {
+        CoreAudioHW.setDefault(side.sel, id)
+        if side.sel == kAudioHardwarePropertyDefaultOutputDevice {   // alert sounds follow the output
             CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultSystemOutputDevice, id)
         }
     }
-
-    func setMicOnly(_ name: String, _ on: Bool) {
-        if on { micOnly.insert(name) } else { micOnly.remove(name) }
-        if on { outputChanged() }   // it may be the current output right now
-    }
-
-    func decline(_ name: String) { declined.insert(name) }
 
     /// Inputs and outputs both: AirPods' mic is a separate CoreAudio device from their speaker.
     private func noteNewDevices() {
@@ -146,79 +141,64 @@ final class AudioGuard {
         for name in present where firstSeen[name] == nil { firstSeen[name] = Date() }
     }
 
-    private func isNew(_ name: String, within seconds: TimeInterval) -> Bool {
-        Date().timeIntervalSince(firstSeen[name] ?? Date()) < seconds
+    /// A locked device came back: switch to it.
+    private func devicesChanged() {
+        noteNewDevices()
+        enforce(AudioGuard.output)
+        enforce(AudioGuard.input)
     }
 
     /// System switches (a device just connected, or one just went away) get corrected;
-    /// a pick made by hand — from this menu or System Settings — is left alone.
-    private func inputChanged() {
+    /// a pick made by hand becomes the new lock.
+    private func defaultChanged(_ side: Side) {
         noteNewDevices()
-        let cur = CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultInputDevice))
-        applyInputRule(auto: isNew(cur, within: 10) || Date().timeIntervalSince(lastRemoval) < 3)
+        let cur = current(side)
+        let auto = Date().timeIntervalSince(firstSeen[cur] ?? Date()) < 10 || Date().timeIntervalSince(lastRemoval) < 3
+        if auto { enforce(side) } else { remember(side, cur) }
     }
 
-    private func applyInputRule(auto: Bool = true) {
-        let cur = CoreAudioHW.name(CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultInputDevice))
-        let ins = CoreAudioHW.inputs()
-        guard let target = AudioGuard.inputTarget(current: cur, auto: auto, inputs: ins.map(\.name),
-                                                  builtIn: ins.first { CoreAudioHW.isBuiltIn($0.id) }?.name,
-                                                  micOnly: micOnly, preferBuiltIn: preferBuiltInMic),
-              let id = ins.first(where: { $0.name == target })?.id else { return }
-        CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultInputDevice, id)
-        onRestore?(cur, target)
+    private func enforce(_ side: Side) {
+        guard isLocked(side) else { return }
+        let devs = side.list()
+        guard let target = AudioGuard.lockTarget(current: current(side), history: history(side), present: devs.map(\.name)),
+              let id = devs.first(where: { $0.name == target })?.id else { return }
+        set(side, id)
     }
 
-    private func outputChanged() {
-        noteNewDevices()
-        let cur = currentOutput
-        let outs = CoreAudioHW.outputs()
-
-        if micOnly.contains(cur) {
-            guard let target = AudioGuard.restoreTarget(lastGood: lastGood, outputs: outs.map(\.name), micOnly: micOnly),
-                  let id = outs.first(where: { $0.name == target })?.id else { return }
-            CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultOutputDevice, id)
-            CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultSystemOutputDevice, id)
-            onRestore?(cur, target)
-            return
-        }
-
-        // Learning: a device that just connected took the output, and within 10s the user put it
-        // back by hand while that device is still connected → offer to mark it mic-only.
-        let now = Date()
-        if let s = steal, now.timeIntervalSince(s.at) < 10, cur == s.from,
-           outs.contains(where: { $0.name == s.by }), !declined.contains(s.by) {
-            steal = nil
-            onSuggest?(s.by)
-        } else if let prev = lastGood, prev != cur, isNew(cur, within: 5) {
-            steal = (cur, prev, now)
-        } else {
-            steal = nil
-        }
-        lastGood = cur
-    }
-
-    /// Alert sounds follow a separate "system output" device; keep it off mic-only devices too.
+    /// macOS moves the alert-sound device on its own too; keep it with the locked output.
     private func systemOutputChanged() {
+        guard isLocked(AudioGuard.output) else { return }
         let sys = CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultSystemOutputDevice)
         let def = CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultOutputDevice)
-        if micOnly.contains(CoreAudioHW.name(sys)), !micOnly.contains(CoreAudioHW.name(def)) {
+        if sys != def, Date().timeIntervalSince(firstSeen[CoreAudioHW.name(sys)] ?? Date()) < 10 {
             CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultSystemOutputDevice, def)
         }
     }
 
-    /// Input after a system switch: a connected mic-only device first, else the built-in mic if preferred.
-    static func inputTarget(current: String, auto: Bool, inputs: [String], builtIn: String?,
-                            micOnly: Set<String>, preferBuiltIn: Bool) -> String? {
-        guard auto else { return nil }
-        let target = inputs.first { micOnly.contains($0) } ?? (preferBuiltIn ? builtIn : nil)
-        return target == current ? nil : target
+    /// v0.1 "mic only" list and "built-in mic when headphones connect" → the two locks.
+    private func migrate() {
+        let micOnly = defaults.stringArray(forKey: "micOnly") ?? []
+        let builtIn = defaults.bool(forKey: "preferBuiltInMic")
+        defer { ["micOnly", "micOnlyDeclined", "preferBuiltInMic"].forEach(defaults.removeObject(forKey:)) }
+        guard !micOnly.isEmpty || builtIn else { return }
+        if !micOnly.isEmpty {
+            let out = CoreAudioHW.outputs().map(\.name).filter { !micOnly.contains($0) }
+            defaults.set(Array(out.prefix(1)), forKey: "outputHistory")   // built-in comes first in outputs()
+            defaults.set(true, forKey: "lockOutput")
+            if !micOnly.contains(current(AudioGuard.output)) { remember(AudioGuard.output, current(AudioGuard.output)) }
+        }
+        let mic = CoreAudioHW.inputs().first { CoreAudioHW.isBuiltIn($0.id) }?.name
+        defaults.set(micOnly + (builtIn ? [mic].compactMap { $0 } : []), forKey: "inputHistory")
+        setLocked(AudioGuard.input, true)   // also locks the input in use now, like turning it on by hand
     }
 
-    /// Where to send the output instead: the previous device if still there, else the first non-mic-only one.
-    static func restoreTarget(lastGood: String?, outputs: [String], micOnly: Set<String>) -> String? {
-        let ok = outputs.filter { !micOnly.contains($0) }
-        if let l = lastGood, ok.contains(l) { return l }
-        return ok.first
+    /// Where a locked side goes: the most recent pick that's connected; nil = leave it.
+    static func lockTarget(current: String, history: [String], present: [String]) -> String? {
+        guard let t = history.first(where: present.contains) else { return nil }
+        return t == current ? nil : t
+    }
+
+    static func remembering(_ name: String, in history: [String]) -> [String] {
+        Array(([name] + history.filter { $0 != name }).prefix(8))
     }
 }
