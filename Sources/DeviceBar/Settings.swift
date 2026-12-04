@@ -6,34 +6,68 @@ import SwiftUI
 /// resizing to each tab's content.
 final class SettingsWindow {
     private var window: NSWindow?
-    private let tabs = NSTabViewController()
+    private var tabs: SettingsTabs?
 
     func show(audio: AudioGuard, devices: @escaping () -> [DeviceBattery]) {
         if window == nil {
-            tabs.tabStyle = .toolbar
-            for page in SettingsPage.allCases {
-                let host = NSHostingController(rootView: SettingsView(page: page, audio: audio, devices: devices))
-                host.sizingOptions = .preferredContentSize
-                let item = NSTabViewItem(viewController: host)
-                item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil)
-                tabs.addTabViewItem(item)
-            }
-            let w = NSWindow(contentViewController: tabs)
+            let t = SettingsTabs(audio: audio, devices: devices)
+            // Minimize / zoom stay dimmed: no .miniaturizable / .resizable (HIG: settings windows).
+            let w = NSWindow(contentViewController: t)
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
             w.center()
-            window = w
+            window = w; tabs = t
         }
         retitle()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
 
-    /// Labels follow the language setting.
+    func retitle() { tabs?.retitle() }
+}
+
+/// Toolbar tabs, one per pane. The window title follows the visible pane, the last pane opened comes
+/// back next time, and the toolbar buttons get room between them.
+final class SettingsTabs: NSTabViewController {
+    private static let paneKey = "settingsPane"
+
+    init(audio: AudioGuard, devices: @escaping () -> [DeviceBattery]) {
+        super.init(nibName: nil, bundle: nil)
+        tabStyle = .toolbar
+        for page in SettingsPage.allCases {
+            let host = NSHostingController(rootView: SettingsView(page: page, audio: audio, devices: devices))
+            host.sizingOptions = .preferredContentSize
+            let item = NSTabViewItem(viewController: host)
+            item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil)
+            addTabViewItem(item)
+        }
+        retitle()
+        selectedTabViewItemIndex = min(UserDefaults.standard.integer(forKey: Self.paneKey), tabViewItems.count - 1)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Labels and the window title follow the language setting (the title comes from the pane's title).
     func retitle() {
-        for (item, page) in zip(tabs.tabViewItems, SettingsPage.allCases) { item.label = page.title }
-        window?.title = tabs.tabViewItems.indices.contains(tabs.selectedTabViewItemIndex)
-            ? tabs.tabViewItems[tabs.selectedTabViewItemIndex].label : "DeviceBar"
+        for (item, page) in zip(tabViewItems, SettingsPage.allCases) {
+            item.label = page.title
+            item.viewController?.title = page.title
+        }
+        if let item = tabView.selectedTabViewItem { view.window?.title = item.label }
+    }
+
+    override func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: item)
+        UserDefaults.standard.set(selectedTabViewItemIndex, forKey: Self.paneKey)
+    }
+
+    override func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        let ids = super.toolbarDefaultItemIdentifiers(toolbar)
+        return ids.enumerated().flatMap { $0.offset == 0 ? [$0.element] : [.space, $0.element] }
+    }
+
+    override func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        super.toolbarAllowedItemIdentifiers(toolbar) + [.space]
     }
 }
 

@@ -114,7 +114,7 @@ enum BatteryTheme: String, CaseIterable {
                         NSBezierPath(ovalIn: NSRect(x: 0.5 + CGFloat(col) * step, y: 3.85 + CGFloat(row) * step, width: d, height: d)).fill()
                     }
                 }
-                NSColor.labelColor.withAlphaComponent(lit == 8 ? 1 : 0.2).setFill()   // the cap
+                (lit == 8 ? color : NSColor.labelColor.withAlphaComponent(0.2)).setFill()   // the cap
                 for row in 1...2 { NSBezierPath(ovalIn: NSRect(x: 0.5 + 8 * step, y: 3.85 + CGFloat(row) * step, width: d, height: d)).fill() }
             }, "")
 
