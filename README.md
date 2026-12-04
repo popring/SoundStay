@@ -13,7 +13,7 @@ A tiny macOS menu bar app that can replace the system battery icon:
 
 **Battery**
 - Menu bar shows this Mac's battery by default. Click any device in the menu to show it there instead.
-- Four menu bar styles: Classic (looks like the system icon), Capsule, Ring and Number. The last three turn red when low and green while charging.
+- Eight menu bar styles. Classic looks like the system icon; Capsule, Ring and Number turn red when low and green while charging; and four playful ones: 8-bit Hearts, a Mood face that sweats when you're low, a Coffee mug that empties (and steams while charging), and a fuel Gauge.
 - Lists every connected Bluetooth device: AirPods (left / right / case), headsets and mics that report battery to macOS (e.g. DJI Mic), and third-party BLE mice / keyboards that expose the standard Battery Service.
 - Low-battery notifications at 10 / 20 / 30% (default 20%) and again at half of it. They re-arm once the device is charged. Alerts can be turned off per device.
 

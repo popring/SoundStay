@@ -112,7 +112,7 @@ private struct SettingsView: View {
     private var themeTiles: some View {
         let mac = Battery.mac()
         let p = mac?.lowest ?? 76, charging = mac?.charging ?? false
-        return HStack(spacing: 10) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
             ForEach(BatteryTheme.allCases, id: \.rawValue) { t in
                 let on = theme == t.rawValue
                 Button { theme = t.rawValue } label: {
