@@ -22,16 +22,26 @@
 - 列出所有已连接蓝牙设备：AirPods（左 / 右 / 盒）、会向 macOS 上报电量的耳机和麦克风（如 DJI Mic）、支持标准电池服务的第三方 BLE 鼠标键盘。
 - 低电量提醒：提醒线可选 10 / 20 / 30%（默认 20%），到线提醒一次，降到一半再提醒一次；充上电后重新计。可以按设备关掉提醒。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-alerts-zh-dark.png">
+  <img src="docs/settings-alerts-zh-light.png" alt="「提醒」页：什么时候提醒、提醒哪些设备" width="480">
+</picture>
+
 **声音**
 - 在菜单里直接切换输入 / 输出设备。
 - **锁定声音输出 / 锁定声音输入**（默认都关，即 macOS 原本的行为）。锁定后，新设备连上也抢不走，DeviceBar 会立刻切回来。你在菜单或系统设置里选的设备就是新的锁定。
 - 锁定的设备断开时，退回到你之前选过、还连着的那个，而不是 macOS 随便挑的。比如：输入锁在麦克风上，戴上 AirPods 输入还是麦克风；拔掉麦克风，输入回到你之前用过的内建麦，AirPods 保持高音质。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-sound-zh-dark.png">
+  <img src="docs/settings-sound-zh-light.png" alt="「声音」页：锁定输出和输入" width="480">
+</picture>
+
 **设置**（菜单 → 设置…，⌘,）：4 个标签页——通用（开机启动、语言：跟随系统 / 中文 / English、隐藏系统电池图标）、外观（菜单栏样式，纯图形样式会预览各档电量）、提醒、声音。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-zh-dark.png">
-  <img src="docs/settings-zh-light.png" alt="DeviceBar 设置的「外观」页" width="500">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-appearance-zh-dark.png">
+  <img src="docs/settings-appearance-zh-light.png" alt="「外观」页：选样式，纯图形样式会预览各档电量" width="480">
 </picture>
 
 ## 为什么蓝牙麦克风会被当成耳机？

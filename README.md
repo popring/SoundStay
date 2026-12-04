@@ -22,16 +22,26 @@ A tiny macOS menu bar app that can replace the system battery icon:
 - Lists every connected Bluetooth device: AirPods (left / right / case), headsets and mics that report battery to macOS (e.g. DJI Mic), and third-party BLE mice / keyboards that expose the standard Battery Service.
 - Low-battery notifications at 10 / 20 / 30% (default 20%) and again at half of it. They re-arm once the device is charged. Alerts can be turned off per device.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-alerts-en-dark.png">
+  <img src="docs/settings-alerts-en-light.png" alt="The Alerts tab: when to alert, and for which devices" width="480">
+</picture>
+
 **Sound**
 - Switch input / output devices right from the menu.
 - **Lock sound output / Lock sound input** (both off by default, which keeps macOS's behavior). Once locked, a newly connected device can't take over: DeviceBar switches straight back. Whatever you pick in the menu or System Settings becomes the new lock.
 - If the locked device disconnects, sound falls back to the device you picked before it that's still connected, not to whatever macOS chose. Example: lock the input on your mic; put on AirPods and the input stays on the mic; unplug the mic and it goes to the built-in mic you used before, so the AirPods keep full sound quality.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-sound-en-dark.png">
+  <img src="docs/settings-sound-en-light.png" alt="The Sound tab: lock the output and the input" width="480">
+</picture>
+
 **Settings** (menu → Settings…, ⌘,): four tabs — General (launch at login, language: System / 中文 / English, hiding the system battery icon), Appearance (menu bar style, with a preview of every level for the picture-only styles), Alerts and Sound.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-en-dark.png">
-  <img src="docs/settings-en-light.png" alt="The Appearance tab of DeviceBar Settings" width="500">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-appearance-en-dark.png">
+  <img src="docs/settings-appearance-en-light.png" alt="The Appearance tab: pick a style; picture-only styles show every level" width="480">
 </picture>
 
 ## Why does a Bluetooth mic count as headphones?
