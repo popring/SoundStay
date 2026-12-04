@@ -27,13 +27,14 @@ final class SettingsWindow {
 }
 
 /// Toolbar tabs, one per pane. The window title follows the visible pane, the last pane opened comes
-/// back next time, and the toolbar buttons get room between them.
+/// back next time.
 final class SettingsTabs: NSTabViewController {
     private static let paneKey = "settingsPane"
 
     init(audio: AudioGuard, devices: @escaping () -> [DeviceBattery]) {
         super.init(nibName: nil, bundle: nil)
         tabStyle = .toolbar
+        transitionOptions = [.crossfade, .allowUserInteraction]   // the window resizes to each pane while the content fades
         for page in SettingsPage.allCases {
             let host = NSHostingController(rootView: SettingsView(page: page, audio: audio, devices: devices))
             host.sizingOptions = .preferredContentSize
@@ -61,14 +62,6 @@ final class SettingsTabs: NSTabViewController {
         UserDefaults.standard.set(selectedTabViewItemIndex, forKey: Self.paneKey)
     }
 
-    override func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        let ids = super.toolbarDefaultItemIdentifiers(toolbar)
-        return ids.enumerated().flatMap { $0.offset == 0 ? [$0.element] : [.space, $0.element] }
-    }
-
-    override func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        super.toolbarAllowedItemIdentifiers(toolbar) + [.space]
-    }
 }
 
 enum SettingsPage: CaseIterable {
@@ -105,8 +98,10 @@ private struct SettingsView: View {
     @AppStorage("lockInput") private var lockInput = false
     @ObservedObject var tick = Tick()   // for values @AppStorage can't hold (login item, muted list); @State is a macro CLT can't expand
 
+    // Classic Mac preferences layout (as in Calendar's settings): right-aligned labels with colons,
+    // controls in one column, checkboxes, pop-up menus, thin dividers between groups.
     var body: some View {
-        Form {
+        Group {
             switch page {
             case .general: general
             case .look: look
@@ -114,87 +109,120 @@ private struct SettingsView: View {
             case .sound: sound
             }
         }
-        .formStyle(.grouped)
-        .toggleStyle(.switch)
-        .scrollDisabled(true)
-        .frame(width: 500)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 24)
+        .frame(width: 540)
         .fixedSize(horizontal: false, vertical: true)
         .id(language)
     }
 
-    @ViewBuilder private var general: some View {
-        Section {
-            Toggle(L("开机时启动", "Launch at login"), isOn: Binding(
-                get: { _ = tick.n; return SMAppService.mainApp.status == .enabled },
-                set: { on in
-                    try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-                    tick.n += 1
-                }))
-            .disabled(Bundle.main.bundleIdentifier == nil)
-            Picker(L("语言", "Language"), selection: $language) {
-                Text(L("跟随系统", "System")).tag("system")
-                Text("中文").tag("zh")
-                Text("English").tag("en")
-            }
-        }
-        Section {
-            LabeledContent {
-                Button(L("打开…", "Open…")) {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
-                }
-            } label: {
-                Text(L("隐藏系统电池图标", "Hide the system battery icon"))
-                Text(L("在「电池」里关掉「在菜单栏中显示」", "Turn off Show in Menu Bar under Battery"))
-            }
-        }
-    }
-
-    @ViewBuilder private var look: some View {
-        Section(L("菜单栏图标", "Menu bar icon")) {
-            themeTiles
-            if !(BatteryTheme(rawValue: theme) ?? .classic).showsNumber { statesStrip }   // numbered styles explain themselves
-        }
-    }
-
-    @ViewBuilder private var alerts: some View {
-        Section {
-            Picker(L("提醒线", "Alert at"), selection: $alertLine) {
-                ForEach([10, 20, 30], id: \.self) { Text("\($0)%").tag($0) }
-            }
-            .pickerStyle(.segmented)
-        }
-        Section(L("提醒这些设备", "Alert for")) {
-            let list = devices().filter(\.notify)
-            if list.isEmpty {
-                Text(L("连上蓝牙鼠标、耳机后会出现在这里", "Bluetooth mice and headphones show up here once connected"))
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(list, id: \.name) { d in
-                Toggle(isOn: Binding(
-                    get: { _ = tick.n; return !muted.contains(d.name) },
+    private var general: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 14) {
+            GridRow {
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                Toggle(L("登录时打开 DeviceBar", "Open DeviceBar at login"), isOn: Binding(
+                    get: { _ = tick.n; return SMAppService.mainApp.status == .enabled },
                     set: { on in
-                        var m = muted
-                        if on { m.remove(d.name) } else { m.insert(d.name) }
-                        UserDefaults.standard.set(m.sorted(), forKey: "mutedDevices")
+                        try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
                         tick.n += 1
-                    })) {
-                    Text(d.name)
-                    Text(d.summary).monospacedDigit()
+                    }))
+                .disabled(Bundle.main.bundleIdentifier == nil)
+            }
+            GridRow {
+                label(L("语言：", "Language:"))
+                Picker("", selection: $language) {
+                    Text(L("跟随系统", "System")).tag("system")
+                    Divider()
+                    Text("中文").tag("zh")
+                    Text("English").tag("en")
+                }
+                .labelsHidden().fixedSize()
+            }
+            rule
+            GridRow {
+                label(L("系统电池图标：", "System battery icon:"))
+                VStack(alignment: .leading, spacing: 6) {
+                    Button(L("打开控制中心设置…", "Open Control Center Settings…")) {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
+                    }
+                    Text(L("在「电池」里关掉「在菜单栏中显示」，让 DeviceBar 替代它。",
+                           "Under Battery, turn off Show in Menu Bar to let DeviceBar take its place."))
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
     }
 
-    @ViewBuilder private var sound: some View {
-        Section {
+    /// Right-aligned row label, the classic Mac preferences way.
+    private func label(_ text: String) -> some View {
+        Text(text).gridColumnAlignment(.trailing)
+    }
+
+    /// A full-width divider between groups.
+    private var rule: some View {
+        Divider().gridCellColumns(2).padding(.vertical, 4)
+    }
+
+    private var look: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            themeTiles
+            if !(BatteryTheme(rawValue: theme) ?? .classic).showsNumber {   // numbered styles explain themselves
+                Divider()
+                statesStrip
+            }
+        }
+    }
+
+    private var alerts: some View {
+        let list = devices().filter(\.notify)
+        return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 14) {
+            GridRow {
+                label(L("提醒时机：", "Alert when:"))
+                Picker("", selection: $alertLine) {
+                    ForEach([10, 20, 30], id: \.self) { Text(L("低于 \($0)%，降到 \($0 / 2)% 再提醒一次", "Below \($0)%, again at \($0 / 2)%")).tag($0) }
+                }
+                .labelsHidden().fixedSize()
+            }
+            rule
+            GridRow {
+                label(L("提醒这些设备：", "Alert for:"))
+                VStack(alignment: .leading, spacing: 8) {
+                    if list.isEmpty {
+                        Text(L("连上蓝牙鼠标、耳机后会出现在这里。", "Bluetooth mice and headphones show up here once connected."))
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(list, id: \.name) { d in
+                        Toggle(isOn: Binding(
+                            get: { _ = tick.n; return !muted.contains(d.name) },
+                            set: { on in
+                                var m = muted
+                                if on { m.remove(d.name) } else { m.insert(d.name) }
+                                UserDefaults.standard.set(m.sorted(), forKey: "mutedDevices")
+                                tick.n += 1
+                            })) {
+                            HStack(spacing: 8) {
+                                Text(d.name)
+                                Text(d.summary).foregroundStyle(.secondary).monospacedDigit()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var sound: some View {
+        VStack(alignment: .leading, spacing: 10) {
             lockRow(L("锁定声音输出", "Lock sound output"), AudioGuard.output, $lockOutput)
             lockRow(L("锁定声音输入", "Lock sound input"), AudioGuard.input, $lockInput)
-        } footer: {
-            Text(L("新设备连上也不会被抢走。在菜单里点选的设备就是新的锁定。",
-                   "New devices can't take over. Whatever you pick in the menu becomes the lock."))
+            Text(L("锁定后，新连上的设备不会抢走声音；在菜单里选的设备就是新的锁定。锁定的设备断开时，回到你之前选过、还连着的那个。",
+                   "Once locked, a newly connected device can't take over the sound; whatever you pick in the menu becomes the lock. If the locked device disconnects, sound goes back to the one you picked before that's still connected."))
                 .font(.callout).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Four tiles, each a slice of menu bar showing that theme with this Mac's battery right now.
@@ -207,10 +235,10 @@ private struct SettingsView: View {
                 Button { theme = t.rawValue } label: {
                     VStack(spacing: 6) {
                         preview(t, p, charging)
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
-                            .overlay(RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(on ? Color.accentColor : Color.primary.opacity(0.1), lineWidth: on ? 2 : 1))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.accentColor, lineWidth: 2.5).opacity(on ? 1 : 0))
                         Text(t.title).font(.callout).foregroundStyle(on ? .primary : .secondary)
                     }
                     .contentShape(Rectangle())
@@ -259,8 +287,10 @@ private struct SettingsView: View {
 
     private func lockRow(_ title: String, _ side: AudioGuard.Side, _ on: Binding<Bool>) -> some View {
         Toggle(isOn: Binding(get: { on.wrappedValue }, set: { audio.setLocked(side, $0) })) {
-            Text(title)
-            if on.wrappedValue { Text(audio.current(side)) }
+            HStack(spacing: 8) {
+                Text(title)
+                if on.wrappedValue { Text(audio.current(side)).foregroundStyle(.secondary) }
+            }
         }
     }
 }
