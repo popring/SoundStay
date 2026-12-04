@@ -1,7 +1,7 @@
 import AppKit
 
 /// How the battery looks in the menu bar. Classic copies the system icon (so it can stand in for it);
-/// the others look nothing like it, and turn red when low / green while charging.
+/// the others look nothing like it and turn red when low.
 enum BatteryTheme: String, CaseIterable {
     case classic, capsule, ring, number, dots, moon, weather, hourglass
 
@@ -25,7 +25,8 @@ enum BatteryTheme: String, CaseIterable {
     /// Image plus button title (only Classic uses the title, like the system icon's percentage).
     func render(percent: Int?, charging: Bool, lowLine: Int) -> (image: NSImage?, title: String) {
         let p = percent ?? 0
-        let color: NSColor = charging ? .systemGreen : (percent.map { $0 <= lowLine } ?? false) ? .systemRed : .labelColor
+        // Like the system icon: red only when low and not charging; charging shows as a bolt, not a color.
+        let color: NSColor = !charging && (percent.map { $0 <= lowLine } ?? false) ? .systemRed : .labelColor
         let text = percent.map { "\($0)" } ?? "—"
         switch self {
         case .classic:
@@ -46,7 +47,7 @@ enum BatteryTheme: String, CaseIterable {
             let font = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .heavy)
             let label = NSAttributedString(string: text, attributes: [.font: font])
             let body = NSRect(x: 0.5, y: 3, width: max(25, label.size().width + 8), height: 12)
-            return (draw(width: body.maxX + 3) {
+            return (draw(width: body.maxX + 3, bolt: charging) {
                 let shape = NSBezierPath(roundedRect: body, xRadius: 3.8, yRadius: 3.8)
                 color.withAlphaComponent(0.35).setFill(); shape.fill()
                 NSGraphicsContext.saveGraphicsState()
@@ -89,7 +90,7 @@ enum BatteryTheme: String, CaseIterable {
 
         // The last four are pictures only: the shape itself says how much is left (percentage in the tooltip).
         case .dots:   // dot-matrix battery: 8 columns light up from the left
-            return (draw(width: 26) {
+            return (draw(width: 26, bolt: charging) {
                 let lit = percent.map { $0 <= 0 ? 0 : max(1, Int((Double($0) / 100 * 8).rounded())) } ?? 0
                 let step: CGFloat = 2.8, d: CGFloat = 1.9
                 for col in 0..<8 {
@@ -103,7 +104,7 @@ enum BatteryTheme: String, CaseIterable {
             }, "")
 
         case .moon:   // full moon when full, a waning crescent as it drains; waxing (lit on the right) while charging
-            return (draw(width: 17) {
+            return (draw(width: 17, bolt: charging) {
                 let c = NSPoint(x: 8.5, y: 9), r: CGFloat = 7, f = CGFloat(p) / 100
                 NSColor.labelColor.withAlphaComponent(0.18).setFill()
                 NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)).fill()
@@ -134,7 +135,7 @@ enum BatteryTheme: String, CaseIterable {
             return (image, "")
 
         case .hourglass:   // sand left in the top bulb = battery left; sand runs back up while charging
-            return (draw(width: 12) {
+            return (draw(width: 12, bolt: charging) {
                 let top: CGFloat = 16, bottom: CGFloat = 2, mid: CGFloat = 9, l: CGFloat = 1.5, rgt: CGFloat = 10.5, cx: CGFloat = 6
                 let glass = NSBezierPath()
                 glass.move(to: NSPoint(x: l, y: top)); glass.line(to: NSPoint(x: rgt, y: top))
@@ -162,8 +163,16 @@ enum BatteryTheme: String, CaseIterable {
     }
 
     /// Drawn at display time, so labelColor follows the menu bar's light / dark look.
-    private func draw(width: CGFloat, _ body: @escaping () -> Void) -> NSImage {
-        let image = NSImage(size: NSSize(width: ceil(width), height: 18), flipped: false) { _ in body(); return true }
+    /// `bolt`: a charging bolt after the picture, for styles with no other place to show it.
+    private func draw(width: CGFloat, bolt: Bool = false, _ body: @escaping () -> Void) -> NSImage {
+        let image = NSImage(size: NSSize(width: ceil(width + (bolt ? 8 : 0)), height: 18), flipped: false) { _ in
+            body()
+            if bolt {
+                NSGraphicsContext.current?.compositingOperation = .sourceOver   // Capsule leaves it on destinationOut
+                Self.bolt(in: NSRect(x: width + 1.5, y: 5, width: 6, height: 8), .labelColor)
+            }
+            return true
+        }
         image.isTemplate = false
         return image
     }
