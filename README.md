@@ -9,6 +9,11 @@ A tiny macOS menu bar app that can replace the system battery icon:
 1. **Battery of everything that's connected.** macOS hides most peripherals' battery levels and warns far too late. DeviceBar shows your Mac's battery in the menu bar, lists every connected Bluetooth device with its level, and notifies you before they run flat.
 2. **Sound devices that switch on their own.** Connect headphones or a Bluetooth mic and macOS moves your output or input to it, whether you wanted that or not. Lock the output and input, and they stay where you put them.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/styles-en-dark.png">
+  <img src="docs/styles-en-light.png" alt="Eight menu bar styles at different battery levels and while charging">
+</picture>
+
 ## Features
 
 **Battery**
@@ -22,7 +27,12 @@ A tiny macOS menu bar app that can replace the system battery icon:
 - **Lock sound output / Lock sound input** (both off by default, which keeps macOS's behavior). Once locked, a newly connected device can't take over: DeviceBar switches straight back. Whatever you pick in the menu or System Settings becomes the new lock.
 - If the locked device disconnects, sound falls back to the device you picked before it that's still connected, not to whatever macOS chose. Example: lock the input on your mic; put on AirPods and the input stays on the mic; unplug the mic and it goes to the built-in mic you used before, so the AirPods keep full sound quality.
 
-**Settings** (menu → Settings…, ⌘,): launch at login, language (System / 中文 / English), menu bar style, alerts, sound locks.
+**Settings** (menu → Settings…, ⌘,): four tabs — General (launch at login, language: System / 中文 / English, hiding the system battery icon), Appearance (menu bar style, with a preview of every level for the picture-only styles), Alerts and Sound.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-en-dark.png">
+  <img src="docs/settings-en-light.png" alt="The Appearance tab of DeviceBar Settings" width="500">
+</picture>
 
 ## Why does a Bluetooth mic count as headphones?
 

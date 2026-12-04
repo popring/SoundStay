@@ -9,6 +9,11 @@
 1. **所有连着的设备还剩多少电。** macOS 大多不显示外设电量，提醒也来得太晚。DeviceBar 在菜单栏显示这台 Mac 的电量，菜单里列出每个已连接蓝牙设备的电量，快没电前提醒你。
 2. **声音设备被系统乱切。** 连上耳机或蓝牙麦克风，macOS 就把输出或输入切过去，不管你要不要。锁定输出和输入，它们就待在你选的设备上。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/styles-zh-dark.png">
+  <img src="docs/styles-zh-light.png" alt="8 种菜单栏样式在不同电量和充电时的样子">
+</picture>
+
 ## 功能
 
 **电量**
@@ -22,7 +27,12 @@
 - **锁定声音输出 / 锁定声音输入**（默认都关，即 macOS 原本的行为）。锁定后，新设备连上也抢不走，DeviceBar 会立刻切回来。你在菜单或系统设置里选的设备就是新的锁定。
 - 锁定的设备断开时，退回到你之前选过、还连着的那个，而不是 macOS 随便挑的。比如：输入锁在麦克风上，戴上 AirPods 输入还是麦克风；拔掉麦克风，输入回到你之前用过的内建麦，AirPods 保持高音质。
 
-**设置**（菜单 → 设置…，⌘,）：开机启动、语言（跟随系统 / 中文 / English）、菜单栏样式、低电量提醒、声音锁定。
+**设置**（菜单 → 设置…，⌘,）：4 个标签页——通用（开机启动、语言：跟随系统 / 中文 / English、隐藏系统电池图标）、外观（菜单栏样式，纯图形样式会预览各档电量）、提醒、声音。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-zh-dark.png">
+  <img src="docs/settings-zh-light.png" alt="DeviceBar 设置的「外观」页" width="500">
+</picture>
 
 ## 为什么蓝牙麦克风会被当成耳机？
 
