@@ -1,7 +1,7 @@
 import AppKit
 
 /// How the battery looks in the menu bar. Classic copies the system icon (so it can stand in for it);
-/// the others look nothing like it and turn red when low.
+/// the others look nothing like it and take their color from the level.
 enum BatteryTheme: String, CaseIterable {
     case classic, capsule, ring, number, dots, moon, weather, hourglass
 
@@ -25,8 +25,15 @@ enum BatteryTheme: String, CaseIterable {
     /// Image plus button title (only Classic uses the title, like the system icon's percentage).
     func render(percent: Int?, charging: Bool, lowLine: Int) -> (image: NSImage?, title: String) {
         let p = percent ?? 0
-        // Like the system icon: red only when low and not charging; charging shows as a bolt, not a color.
-        let color: NSColor = !charging && (percent.map { $0 <= lowLine } ?? false) ? .systemRed : .labelColor
+        // Color follows the level: green → yellow → orange → red at the alert line. Charging adds a bolt.
+        let color: NSColor
+        switch percent {
+        case nil: color = .labelColor
+        case let v? where v <= lowLine: color = .systemRed
+        case let v? where v <= 40: color = .systemOrange
+        case let v? where v <= 60: color = Self.amber
+        default: color = .systemGreen
+        }
         let text = percent.map { "\($0)" } ?? "—"
         switch self {
         case .classic:
@@ -119,19 +126,21 @@ enum BatteryTheme: String, CaseIterable {
                 (color == .labelColor ? NSColor.labelColor : color).setFill(); lit.fill()
             }, "")
 
-        case .weather:   // Apple's own weather symbols: clear sky when full, a storm when low, sunrise while charging
-            let symbol: String
+        case .weather:   // Apple's weather symbols, colored by part: yellow sun, blue rain, clouds in the menu bar's ink
+            let ink = NSColor.labelColor, sun = Self.amber, rain = NSColor.systemBlue
+            let (symbol, palette): (String, [NSColor])
             switch p {
-            case _ where charging: symbol = "sunrise.fill"
-            case 80...: symbol = "sun.max.fill"
-            case 55...: symbol = "cloud.sun.fill"
-            case 35...: symbol = "cloud.fill"
-            case (lowLine + 1)...: symbol = "cloud.drizzle.fill"
-            default: symbol = "cloud.bolt.rain.fill"
+            case _ where charging: (symbol, palette) = ("sunrise.fill", [ink, sun])
+            case 80...: (symbol, palette) = ("sun.max.fill", [sun])
+            case 55...: (symbol, palette) = ("cloud.sun.fill", [ink, sun])
+            case 35...: (symbol, palette) = ("cloud.fill", [ink])
+            case (lowLine + 1)...: (symbol, palette) = ("cloud.drizzle.fill", [ink, rain])
+            default: (symbol, palette) = ("cloud.bolt.rain.fill", [ink, rain])
             }
             let image = NSImage(systemSymbolName: symbol, accessibilityDescription: L("电量", "Battery"))?
-                .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
-            image?.isTemplate = true
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+                    .applying(NSImage.SymbolConfiguration(paletteColors: palette)))
+            image?.isTemplate = false
             return (image, "")
 
         case .hourglass:   // sand left in the top bulb = battery left; sand runs back up while charging
@@ -175,6 +184,11 @@ enum BatteryTheme: String, CaseIterable {
         }
         image.isTemplate = false
         return image
+    }
+
+    /// systemYellow washes out on a light menu bar; a deeper amber there, the usual yellow in dark mode.
+    private static let amber = NSColor(name: nil) { a in
+        a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .systemYellow : NSColor(srgbRed: 0.86, green: 0.6, blue: 0, alpha: 1)
     }
 
     private static func bolt(in r: NSRect, _ color: NSColor) {
