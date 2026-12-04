@@ -17,6 +17,7 @@ final class SettingsWindow {
             w.isReleasedWhenClosed = false
             window = w; tabs = t
             t.fit(animated: false)
+            t.prefetchSizes()
             w.center()
         }
         retitle()
@@ -58,7 +59,12 @@ final class SettingsTabs: NSTabViewController {
         // A setting can change the visible pane's height (the style preview, the language): follow it
         // once SwiftUI has redrawn.
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            DispatchQueue.main.async { if self?.view.window?.isVisible == true { self?.fit(animated: true, fresh: true) } }
+            guard let self, self.view.window?.isVisible == true else { return }
+            let now = Self.contentSettings()
+            guard now != self.lastSettings else { return }   // e.g. our own "last pane" write: nothing to re-measure
+            self.lastSettings = now
+            self.sizes.removeAll()
+            DispatchQueue.main.async { self.fit(animated: true) }
         }
     }
 
@@ -88,22 +94,49 @@ final class SettingsTabs: NSTabViewController {
     private var target: NSRect?
     private var animating = false
 
-    /// The pane's height. After a setting changes, measure a fresh copy: the live pane may not have
-    /// redrawn yet. Switching panes measures the live one (a fresh copy costs ~50 ms).
-    private func measure(_ page: SettingsPage, fresh: Bool) -> CGSize {
-        let proposal = CGSize(width: SettingsView.width, height: 0)   // height 0: the least it needs
-        if !fresh, let live = tabView.selectedTabViewItem?.viewController as? NSHostingController<SettingsView> {
-            return live.sizeThatFits(in: proposal)
+    private var sizes: [SettingsPage: CGSize] = [:]
+    private var measurers: [SettingsPage: NSHostingController<SettingsView>] = [:]
+    private lazy var lastSettings = Self.contentSettings()
+
+    /// The settings that change what a pane shows (and so its height).
+    private static func contentSettings() -> String {
+        ["theme", "language", "alertLine", "mutedDevices", "lockOutput", "lockInput"]
+            .map { String(describing: UserDefaults.standard.object(forKey: $0)) }.joined(separator: "|")
+    }
+
+    /// The pane's content height, from an unpinned copy (the live pane fills the window, so it can't tell).
+    /// Cached per pane until a content setting changes.
+    private func measure(_ page: SettingsPage) -> CGSize {
+        if let size = sizes[page] { return size }
+        let root = SettingsView(page: page, audio: audio, devices: devices, pinned: false)
+        let m = measurers[page] ?? NSHostingController(rootView: root)
+        m.rootView = root   // re-reads the current settings
+        measurers[page] = m
+        let size = m.sizeThatFits(in: CGSize(width: SettingsView.width, height: 0))   // height 0: the least it needs
+        sizes[page] = size
+        return size
+    }
+
+    /// Measure and lay out the other panes while idle, so the first switch to each doesn't wait for it.
+    func prefetchSizes() {
+        for (i, page) in SettingsPage.allCases.enumerated() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                _ = self.measure(page)
+                if let v = self.tabViewItems[i].viewController?.view, v.superview == nil {
+                    v.frame = self.tabView.bounds
+                    v.layoutSubtreeIfNeeded()
+                }
+            }
         }
-        return NSHostingController(rootView: SettingsView(page: page, audio: audio, devices: devices)).sizeThatFits(in: proposal)
     }
 
     /// Resize the window to the visible pane, top edge fixed, then fade the pane in —
     /// the way Apple's own settings windows switch panes.
-    func fit(animated: Bool, fresh: Bool = false) {
+    func fit(animated: Bool) {
         guard let window = view.window, let pane = tabView.selectedTabViewItem?.viewController,
               SettingsPage.allCases.indices.contains(selectedTabViewItemIndex) else { return }
-        let size = measure(SettingsPage.allCases[selectedTabViewItemIndex], fresh: fresh)
+        let size = measure(SettingsPage.allCases[selectedTabViewItemIndex])
         var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
         frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
         if animating && frame == target { return }   // already on its way there
@@ -161,6 +194,7 @@ struct SettingsView: View {
     let page: SettingsPage
     let audio: AudioGuard
     let devices: () -> [DeviceBattery]
+    var pinned = true
     // Any change to these redraws the view, which re-reads L() — that's what makes the language switch live.
     @AppStorage("language") private var language = "system"
     @AppStorage("theme") private var theme = BatteryTheme.classic.rawValue
@@ -184,7 +218,8 @@ struct SettingsView: View {
         .padding(.vertical, 24)
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxHeight: .infinity, alignment: .top)   // pinned to the top while the window animates
+        // Fill the window and keep the top edge put while it animates; overflow is cut off at the bottom.
+        .frame(minHeight: pinned ? 0 : nil, maxHeight: pinned ? .infinity : nil, alignment: .top)
         .id(language)
     }
 
@@ -240,8 +275,11 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             themeTiles
             if !(BatteryTheme(rawValue: theme) ?? .classic).showsNumber {   // numbered styles explain themselves
-                Divider()
-                statesStrip
+                VStack(alignment: .leading, spacing: 16) {
+                    Divider()
+                    statesStrip
+                }
+                .transition(.opacity)   // fades while the window grows / shrinks around it
             }
         }
     }
@@ -304,7 +342,7 @@ struct SettingsView: View {
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
             ForEach(BatteryTheme.allCases, id: \.rawValue) { t in
                 let on = theme == t.rawValue
-                Button { theme = t.rawValue } label: {
+                Button { withAnimation(.easeInOut(duration: 0.2)) { theme = t.rawValue } } label: {
                     VStack(spacing: 6) {
                         preview(t, p, charging)
                             .frame(maxWidth: .infinity, minHeight: 44)
