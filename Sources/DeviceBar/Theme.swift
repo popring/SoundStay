@@ -9,6 +9,9 @@ enum BatteryTheme: String, CaseIterable {
         BatteryTheme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .classic
     }
 
+    /// Styles that already print the percentage.
+    var showsNumber: Bool { [.classic, .capsule, .ring, .number].contains(self) }
+
     var title: String {
         switch self {
         case .classic: return L("经典", "Classic")
@@ -39,15 +42,20 @@ enum BatteryTheme: String, CaseIterable {
         case .classic:
             let symbol: String
             switch p {
-            case _ where charging: symbol = "battery.100percent.bolt"
             case ...10: symbol = "battery.0percent"
             case ...25: symbol = "battery.25percent"
             case ...50: symbol = "battery.50percent"
             case ...75: symbol = "battery.75percent"
             default:    symbol = "battery.100percent"
             }
-            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: L("电量", "Battery"))
-            image?.isTemplate = true
+            guard let battery = NSImage(systemSymbolName: symbol, accessibilityDescription: L("电量", "Battery")) else { return (nil, "") }
+            // SF Symbols' only charging battery is a full one; keep the real level and put the bolt beside it.
+            let image = charging ? NSImage(size: NSSize(width: battery.size.width + 7, height: max(battery.size.height, 12)), flipped: false) { r in
+                battery.draw(at: NSPoint(x: 0, y: (r.height - battery.size.height) / 2), from: .zero, operation: .sourceOver, fraction: 1)
+                Self.bolt(in: NSRect(x: battery.size.width + 1.5, y: r.midY - 4, width: 5.5, height: 8), .black)
+                return true
+            } : battery
+            image.isTemplate = true
             return (image, percent.map { " \($0)%" } ?? "")
 
         case .capsule:   // percentage cut out of a filled battery

@@ -54,6 +54,7 @@ private struct SettingsView: View {
 
             Section(L("菜单栏图标", "Menu bar icon")) {
                 themeTiles
+                statesStrip
                 LabeledContent {
                     Button(L("打开…", "Open…")) {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
@@ -128,6 +129,33 @@ private struct SettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// The picked style at six levels, unplugged and charging: every color and shape it goes through.
+    private var statesStrip: some View {
+        let t = BatteryTheme(rawValue: theme) ?? .classic
+        let levels = [100, 70, 50, 30, 15, 0]
+        return Grid(alignment: .center, horizontalSpacing: 6, verticalSpacing: 10) {
+            ForEach([false, true], id: \.self) { charging in
+                GridRow {
+                    Image(systemName: charging ? "bolt.fill" : "battery.50percent")
+                        .foregroundStyle(.secondary)
+                        .help(charging ? L("充电时", "Charging") : L("用电池时", "On battery"))
+                    ForEach(levels, id: \.self) { p in
+                        preview(t, p, charging).fixedSize().frame(maxWidth: .infinity, minHeight: 20)
+                    }
+                }
+            }
+            if !t.showsNumber {   // picture-only styles: say which level each column is
+                GridRow {
+                    Color.clear.frame(width: 1, height: 1)
+                    ForEach(levels, id: \.self) { p in
+                        Text("\(p)%").font(.caption2).monospacedDigit().foregroundStyle(.tertiary)
+                    }
+                }
             }
         }
         .padding(.vertical, 4)
