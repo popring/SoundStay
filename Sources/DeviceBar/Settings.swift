@@ -54,7 +54,7 @@ private struct SettingsView: View {
 
             Section(L("菜单栏图标", "Menu bar icon")) {
                 themeTiles
-                statesStrip
+                if !(BatteryTheme(rawValue: theme) ?? .classic).showsNumber { statesStrip }   // numbered styles explain themselves
                 LabeledContent {
                     Button(L("打开…", "Open…")) {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
@@ -134,7 +134,7 @@ private struct SettingsView: View {
         .padding(.vertical, 4)
     }
 
-    /// The picked style at six levels, unplugged and charging: every color and shape it goes through.
+    /// A picture-only style at six levels, unplugged and charging: every color and shape it goes through.
     private var statesStrip: some View {
         let t = BatteryTheme(rawValue: theme) ?? .classic
         let levels = [100, 70, 50, 30, 15, 0]
@@ -149,12 +149,10 @@ private struct SettingsView: View {
                     }
                 }
             }
-            if !t.showsNumber {   // picture-only styles: say which level each column is
-                GridRow {
-                    Color.clear.frame(width: 1, height: 1)
-                    ForEach(levels, id: \.self) { p in
-                        Text("\(p)%").font(.caption2).monospacedDigit().foregroundStyle(.tertiary)
-                    }
+            GridRow {
+                Color.clear.frame(width: 1, height: 1)
+                ForEach(levels, id: \.self) { p in
+                    Text("\(p)%").font(.caption2).monospacedDigit().foregroundStyle(.tertiary)
                 }
             }
         }
