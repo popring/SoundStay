@@ -15,8 +15,9 @@ final class SettingsWindow {
             let w = NSWindow(contentViewController: t)
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
-            w.center()
             window = w; tabs = t
+            t.fit(animated: false)
+            w.center()
         }
         retitle()
         NSApp.activate(ignoringOtherApps: true)
@@ -31,19 +32,34 @@ final class SettingsWindow {
 final class SettingsTabs: NSTabViewController {
     private static let paneKey = "settingsPane"
 
+    private let audio: AudioGuard
+    private let devices: () -> [DeviceBattery]
+
     init(audio: AudioGuard, devices: @escaping () -> [DeviceBattery]) {
+        self.audio = audio
+        self.devices = devices
         super.init(nibName: nil, bundle: nil)
         tabStyle = .toolbar
-        transitionOptions = [.crossfade, .allowUserInteraction]   // the window resizes to each pane while the content fades
+        // We do the transition ourselves (see fit): the built-in one shows the new pane clipped to the old
+        // size, waits ~0.6 s for its size, then snaps the window — measured, and it looks broken.
+        transitionOptions = []
         for page in SettingsPage.allCases {
             let host = NSHostingController(rootView: SettingsView(page: page, audio: audio, devices: devices))
-            host.sizingOptions = .preferredContentSize
+            // No constraints from the pane: they would force the window to the new size instantly
+            // (measured: a one-frame jump). fit() measures the pane and animates the window instead.
+            host.sizingOptions = []
+            host.view.wantsLayer = true   // so the fade-in actually animates
             let item = NSTabViewItem(viewController: host)
             item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil)
             addTabViewItem(item)
         }
         retitle()
         selectedTabViewItemIndex = min(UserDefaults.standard.integer(forKey: Self.paneKey), tabViewItems.count - 1)
+        // A setting can change the visible pane's height (the style preview, the language): follow it
+        // once SwiftUI has redrawn.
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.async { if self?.view.window?.isVisible == true { self?.fit(animated: true, fresh: true) } }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -57,11 +73,65 @@ final class SettingsTabs: NSTabViewController {
         if let item = tabView.selectedTabViewItem { view.window?.title = item.label }
     }
 
+    override func tabView(_ tabView: NSTabView, willSelect item: NSTabViewItem?) {
+        item?.viewController?.view.alphaValue = 0   // revealed by fit once the window has its size
+        super.tabView(tabView, willSelect: item)
+    }
+
     override func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
         super.tabView(tabView, didSelect: item)
         UserDefaults.standard.set(selectedTabViewItemIndex, forKey: Self.paneKey)
+        fit(animated: view.window?.isVisible == true)
     }
 
+
+    private var target: NSRect?
+    private var animating = false
+
+    /// The pane's height. After a setting changes, measure a fresh copy: the live pane may not have
+    /// redrawn yet. Switching panes measures the live one (a fresh copy costs ~50 ms).
+    private func measure(_ page: SettingsPage, fresh: Bool) -> CGSize {
+        let proposal = CGSize(width: SettingsView.width, height: 0)   // height 0: the least it needs
+        if !fresh, let live = tabView.selectedTabViewItem?.viewController as? NSHostingController<SettingsView> {
+            return live.sizeThatFits(in: proposal)
+        }
+        return NSHostingController(rootView: SettingsView(page: page, audio: audio, devices: devices)).sizeThatFits(in: proposal)
+    }
+
+    /// Resize the window to the visible pane, top edge fixed, then fade the pane in —
+    /// the way Apple's own settings windows switch panes.
+    func fit(animated: Bool, fresh: Bool = false) {
+        guard let window = view.window, let pane = tabView.selectedTabViewItem?.viewController,
+              SettingsPage.allCases.indices.contains(selectedTabViewItemIndex) else { return }
+        let size = measure(SettingsPage.allCases[selectedTabViewItemIndex], fresh: fresh)
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        if animating && frame == target { return }   // already on its way there
+        target = frame
+        let reveal = {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.12
+                pane.view.animator().alphaValue = 1
+            }
+        }
+        guard animated else {
+            window.setFrame(frame, display: true)
+            pane.view.alphaValue = 1
+            return
+        }
+        guard frame != window.frame else { if pane.view.alphaValue < 1 { reveal() }; return }
+        animating = true
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = min(0.22, max(0.08, abs(frame.height - window.frame.height) / 600))   // small change, short move
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            ctx.allowsImplicitAnimation = true
+            window.animator().setFrame(frame, display: true)
+        }, completionHandler: { [weak self] in
+            guard self?.target == frame else { return }   // superseded by a newer size
+            self?.animating = false
+            reveal()
+        })
+    }
 }
 
 enum SettingsPage: CaseIterable {
@@ -86,7 +156,8 @@ enum SettingsPage: CaseIterable {
 
 final class Tick: ObservableObject { @Published var n = 0 }
 
-private struct SettingsView: View {
+struct SettingsView: View {
+    static let width: CGFloat = 540
     let page: SettingsPage
     let audio: AudioGuard
     let devices: () -> [DeviceBattery]
@@ -111,8 +182,9 @@ private struct SettingsView: View {
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 24)
-        .frame(width: 540)
+        .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
+        .frame(maxHeight: .infinity, alignment: .top)   // pinned to the top while the window animates
         .id(language)
     }
 
