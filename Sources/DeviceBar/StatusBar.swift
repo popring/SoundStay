@@ -28,16 +28,19 @@ final class StatusBar: NSObject, NSMenuDelegate {
             self?.refresh()
         }
         refresh()
-        // Instant update on plug / unplug, like the system battery icon this replaces.
+        // Instant update on plug / unplug and on every percent, like the system battery icon this replaces.
+        // Common modes: the default mode is paused while a menu is open, which froze the number.
         if let src = IOPSNotificationCreateRunLoopSource({ ctx in
             Unmanaged<StatusBar>.fromOpaque(ctx!).takeUnretainedValue().refresh()
         }, Unmanaged.passUnretained(self).toOpaque())?.takeRetainedValue() {
-            CFRunLoopAddSource(CFRunLoopGetMain(), src, .defaultMode)
+            CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             self?.ble.refresh()
             self?.refresh()
         }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     private func refresh() {
@@ -52,7 +55,12 @@ final class StatusBar: NSObject, NSMenuDelegate {
             }
         }
         render()
+        for mi in menu.items {   // the menu may be open: keep its rows on the same numbers as the bar
+            if let d = devices.first(where: { $0.name == mi.representedObject as? String }) { mi.title = rowTitle(d) }
+        }
     }
+
+    private func rowTitle(_ d: DeviceBattery) -> String { "\(d.name)    \(d.summary)\(d.charging ? " ⚡︎" : "")" }
 
     private func render() {
         guard let button = item.button else { return }
@@ -109,8 +117,7 @@ final class StatusBar: NSObject, NSMenuDelegate {
         if devices.isEmpty { menu.addItem(info(L("没有读到任何设备", "No devices found"))) }
         let shownName = devices.contains { $0.name == barDevice } ? barDevice! : Battery.macName
         for d in devices {
-            let mi = NSMenuItem(title: "\(d.name)    \(d.summary)\(d.charging ? " ⚡︎" : "")",
-                                action: #selector(pickBarDevice(_:)), keyEquivalent: "")
+            let mi = NSMenuItem(title: rowTitle(d), action: #selector(pickBarDevice(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = d.name
             mi.state = d.name == shownName ? .on : .off
@@ -119,6 +126,16 @@ final class StatusBar: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         audioSection(AudioGuard.output, L("声音输出", "Sound Output"))
         audioSection(AudioGuard.input, L("声音输入", "Sound Input"))
+
+        // The locks, switchable right where "(Locked)" is shown; same two toggles as Settings → Sound.
+        menu.addItem(.separator())
+        for (tag, title) in [L("锁定声音输出", "Lock sound output"), L("锁定声音输入", "Lock sound input")].enumerated() {
+            let mi = NSMenuItem(title: title, action: #selector(toggleLock(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.tag = tag
+            mi.state = audio.isLocked(tag == 0 ? AudioGuard.output : AudioGuard.input) ? .on : .off
+            menu.addItem(mi)
+        }
 
         menu.addItem(.separator())
         let prefs = NSMenuItem(title: L("设置…", "Settings…"), action: #selector(openSettings), keyEquivalent: ",")
@@ -143,6 +160,11 @@ final class StatusBar: NSObject, NSMenuDelegate {
     @objc private func pickAudio(_ sender: NSMenuItem) {
         guard let (sel, id) = sender.representedObject as? (AudioObjectPropertySelector, AudioDeviceID) else { return }
         audio.pick(sel == AudioGuard.output.sel ? AudioGuard.output : AudioGuard.input, id)
+    }
+
+    @objc private func toggleLock(_ sender: NSMenuItem) {
+        let side = sender.tag == 0 ? AudioGuard.output : AudioGuard.input
+        audio.setLocked(side, !audio.isLocked(side))
     }
 
     @objc private func openSettings() {

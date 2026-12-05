@@ -40,22 +40,25 @@ enum BatteryTheme: String, CaseIterable {
         let text = percent.map { "\($0)" } ?? "—"
         switch self {
         case .classic:
-            let symbol: String
-            switch p {
-            case ...10: symbol = "battery.0percent"
-            case ...25: symbol = "battery.25percent"
-            case ...50: symbol = "battery.50percent"
-            case ...75: symbol = "battery.75percent"
-            default:    symbol = "battery.100percent"
-            }
-            guard let battery = NSImage(systemSymbolName: symbol, accessibilityDescription: L("电量", "Battery")) else { return (nil, "") }
-            // SF Symbols' only charging battery is a full one; keep the real level and put the bolt beside it.
-            let image = charging ? NSImage(size: NSSize(width: battery.size.width + 7, height: max(battery.size.height, 12)), flipped: false) { r in
-                battery.draw(at: NSPoint(x: 0, y: (r.height - battery.size.height) / 2), from: .zero, operation: .sourceOver, fraction: 1)
-                Self.bolt(in: NSRect(x: battery.size.width + 1.5, y: r.midY - 4, width: 5.5, height: 8), .black)
+            // Drawn by hand, in the footprint of SF Symbols' battery: theirs only comes in 25% steps
+            // (51% showed three quarters full) and its only charging variant is a full one.
+            let image = NSImage(size: NSSize(width: charging ? 29.5 : 22, height: 12), flipped: false) { _ in
+                NSColor.black.set()
+                let body = NSRect(x: 0, y: 0.5, width: 20, height: 11)
+                let outline = NSBezierPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.2, yRadius: 3.2)
+                outline.lineWidth = 1; outline.stroke()
+                NSBezierPath(roundedRect: NSRect(x: 20.8, y: 4.25, width: 1.2, height: 3.5), xRadius: 0.6, yRadius: 0.6).fill()   // the cap
+                if p > 0 {   // solid from the left edge, like the system's; at least a sliver, so 1% doesn't read as empty
+                    NSGraphicsContext.saveGraphicsState()
+                    NSBezierPath(roundedRect: body, xRadius: 3.7, yRadius: 3.7).addClip()
+                    NSRect(x: 0, y: 0, width: max(2.5, body.width * CGFloat(p) / 100), height: 12).fill()
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+                if charging { Self.bolt(in: NSRect(x: 24, y: 2, width: 5.5, height: 8), .black) }
                 return true
-            } : battery
+            }
             image.isTemplate = true
+            image.accessibilityDescription = L("电量", "Battery")
             return (image, percent.map { " \($0)%" } ?? "")
 
         case .capsule:   // percentage cut out of a filled battery

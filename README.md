@@ -29,7 +29,7 @@ A tiny macOS menu bar app that can replace the system battery icon:
 
 **Sound**
 - Switch input / output devices right from the menu.
-- **Lock sound output / Lock sound input** (both off by default, which keeps macOS's behavior). Once locked, a newly connected device can't take over: DeviceBar switches straight back. Whatever you pick in the menu or System Settings becomes the new lock.
+- **Lock sound output / Lock sound input** (both off by default, which keeps macOS's behavior; turn them on or off in Settings → Sound or right in the menu). Once locked, a newly connected device can't take over: DeviceBar switches straight back. Whatever you pick in the menu or System Settings becomes the new lock.
 - If the locked device disconnects, sound falls back to the device you picked before it that's still connected, not to whatever macOS chose. Example: lock the input on your mic; put on AirPods and the input stays on the mic; unplug the mic and it goes to the built-in mic you used before, so the AirPods keep full sound quality.
 
 <picture>
