@@ -127,16 +127,6 @@ final class StatusBar: NSObject, NSMenuDelegate {
         audioSection(AudioGuard.output, L("声音输出", "Sound Output"))
         audioSection(AudioGuard.input, L("声音输入", "Sound Input"))
 
-        // The locks, switchable right where "(Locked)" is shown; same two toggles as Settings → Sound.
-        menu.addItem(.separator())
-        for (tag, title) in [L("锁定声音输出", "Lock sound output"), L("锁定声音输入", "Lock sound input")].enumerated() {
-            let mi = NSMenuItem(title: title, action: #selector(toggleLock(_:)), keyEquivalent: "")
-            mi.target = self
-            mi.tag = tag
-            mi.state = audio.isLocked(tag == 0 ? AudioGuard.output : AudioGuard.input) ? .on : .off
-            menu.addItem(mi)
-        }
-
         menu.addItem(.separator())
         let prefs = NSMenuItem(title: L("设置…", "Settings…"), action: #selector(openSettings), keyEquivalent: ",")
         prefs.target = self
@@ -145,8 +135,7 @@ final class StatusBar: NSObject, NSMenuDelegate {
     }
 
     private func audioSection(_ side: AudioGuard.Side, _ title: String) {
-        let locked = audio.isLocked(side)
-        menu.addItem(header(title + (locked ? L("（已锁定）", " (Locked)") : "")))
+        menu.addItem(lockHeader(title, side))
         let cur = CoreAudioHW.getDefault(side.sel)
         for d in side.list() {
             let mi = NSMenuItem(title: d.name, action: #selector(pickAudio(_:)), keyEquivalent: "")
@@ -157,14 +146,44 @@ final class StatusBar: NSObject, NSMenuDelegate {
         }
     }
 
+    /// Section header with the section's lock switch on its trailing side, the way the system's
+    /// Wi-Fi and Bluetooth menus carry theirs. A view-based item: flipping the switch keeps the menu open.
+    private func lockHeader(_ title: String, _ side: AudioGuard.Side) -> NSMenuItem {
+        let name = NSTextField(labelWithString: title)
+        name.font = .menuFont(ofSize: 0)
+        name.textColor = .tertiaryLabelColor
+        let lock = NSTextField(labelWithString: L("锁定", "Lock"))
+        lock.font = .menuFont(ofSize: 0)
+        lock.textColor = .secondaryLabelColor
+        let toggle = MenuSwitch(isOn: audio.isLocked(side))
+        toggle.target = self
+        toggle.action = #selector(toggleLock(_:))
+        toggle.tag = side.sel == AudioGuard.output.sel ? 0 : 1
+        toggle.setAccessibilityLabel(toggle.tag == 0 ? L("锁定声音输出", "Lock sound output") : L("锁定声音输入", "Lock sound input"))
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let row = NSStackView(views: [name, spacer, lock, toggle])
+        row.spacing = 6
+        row.edgeInsets = NSEdgeInsets(top: 0, left: 30, bottom: 0, right: 18)   // the menu's own title inset and shortcut margin
+        row.translatesAutoresizingMaskIntoConstraints = false
+        // Same height as a text row; the menu stretches the width.
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: row.fittingSize.width + 24, height: 24))
+        view.autoresizingMask = .width
+        view.addSubview(row)
+        NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo: view.leadingAnchor), row.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                                     row.topAnchor.constraint(equalTo: view.topAnchor), row.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
+        let mi = NSMenuItem()
+        mi.view = view
+        return mi
+    }
+
     @objc private func pickAudio(_ sender: NSMenuItem) {
         guard let (sel, id) = sender.representedObject as? (AudioObjectPropertySelector, AudioDeviceID) else { return }
         audio.pick(sel == AudioGuard.output.sel ? AudioGuard.output : AudioGuard.input, id)
     }
 
-    @objc private func toggleLock(_ sender: NSMenuItem) {
-        let side = sender.tag == 0 ? AudioGuard.output : AudioGuard.input
-        audio.setLocked(side, !audio.isLocked(side))
+    @objc private func toggleLock(_ sender: MenuSwitch) {
+        audio.setLocked(sender.tag == 0 ? AudioGuard.output : AudioGuard.input, sender.isOn)
     }
 
     @objc private func openSettings() {
@@ -181,5 +200,51 @@ final class StatusBar: NSObject, NSMenuDelegate {
         let mi = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         mi.isEnabled = false
         return mi
+    }
+}
+
+/// A mini switch for menu rows. NSSwitch doesn't work there: a menu's window is never key,
+/// so it draws itself in the inactive gray whether it's on or off.
+final class MenuSwitch: NSControl {
+    private(set) var isOn: Bool
+    private let track = CALayer(), knob = CALayer()
+
+    init(isOn: Bool) {
+        self.isOn = isOn
+        // macOS 26 widened the switch and stretched its knob into a capsule.
+        var wide = false
+        if #available(macOS 26, *) { wide = true }
+        super.init(frame: NSRect(x: 0, y: 0, width: wide ? 34 : 26, height: 15))
+        wantsLayer = true
+        track.cornerRadius = 7.5
+        knob.cornerRadius = 6.5
+        knob.backgroundColor = .white
+        knob.shadowOpacity = 0.25; knob.shadowRadius = 1; knob.shadowOffset = CGSize(width: 0, height: -0.5)
+        knob.bounds.size = CGSize(width: wide ? 20 : 13, height: 13)
+        layer?.addSublayer(track); layer?.addSublayer(knob)
+        setAccessibilityRole(.checkBox); setAccessibilitySubrole(.switch)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize { frame.size }
+    override func viewDidChangeEffectiveAppearance() { needsLayout = true }
+
+    /// Own sublayers, so the knob slides and the track changes color with the layers' implicit animation.
+    override func layout() {
+        super.layout()
+        track.frame = bounds
+        knob.position = CGPoint(x: isOn ? bounds.maxX - 1 - knob.bounds.width / 2 : 1 + knob.bounds.width / 2, y: bounds.midY)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            track.backgroundColor = (isOn ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.16)).cgColor
+        }
+        setAccessibilityValue(isOn)
+    }
+
+    override func mouseDown(with event: NSEvent) { _ = accessibilityPerformPress() }
+    override func accessibilityPerformPress() -> Bool {
+        isOn.toggle()
+        needsLayout = true
+        sendAction(action, to: target)
+        return true
     }
 }
