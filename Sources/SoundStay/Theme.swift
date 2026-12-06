@@ -1,23 +1,27 @@
 import AppKit
 
-/// How the battery looks in the menu bar. Classic copies the system icon (so it can stand in for it);
-/// the others look nothing like it and take their color from the level.
+/// How the battery looks in the menu bar. The two Classic styles are the system icon itself (so it can stand in
+/// for it), with or without the percentage; the others look nothing like it and take their color from the level.
+/// A saved style that no longer exists (Ring, until 0.3.1) falls back to Classic.
 enum BatteryTheme: String, CaseIterable {
-    case classic, capsule, ring, number, dots, moon, weather, hourglass
+    case classic, classicPlain, capsule, number, dots, moon, weather, hourglass
 
     static var current: BatteryTheme {
         BatteryTheme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .classic
     }
 
     /// Styles that already print the percentage.
-    var showsNumber: Bool { [.classic, .capsule, .ring, .number].contains(self) }
+    var showsNumber: Bool { [.classic, .capsule, .number].contains(self) }
+
+    /// The percentage goes before the picture, where the system puts it.
+    var titleFirst: Bool { self == .classic }
 
     var title: String {
         switch self {
-        case .classic: return L("经典", "Classic")
-        case .capsule: return L("胶囊", "Capsule")
-        case .ring:    return L("圆环", "Ring")
-        case .number:  return L("数字", "Number")
+        case .classic:      return L("经典", "Classic")
+        case .classicPlain: return L("经典无数字", "Classic, no %")
+        case .capsule:      return L("胶囊", "Capsule")
+        case .number:       return L("数字", "Number")
         case .dots:      return L("点阵", "Dots")
         case .moon:      return L("月相", "Moon")
         case .weather:   return L("天气", "Weather")
@@ -25,7 +29,7 @@ enum BatteryTheme: String, CaseIterable {
         }
     }
 
-    /// Image plus button title (only Classic uses the title, like the system icon's percentage).
+    /// Image plus button title (only Classic uses the title: the percentage, as the system shows it).
     func render(percent: Int?, charging: Bool, lowLine: Int) -> (image: NSImage?, title: String) {
         let p = percent ?? 0
         // Color follows the level: green → yellow → orange → red at the alert line. Charging adds a bolt.
@@ -39,27 +43,9 @@ enum BatteryTheme: String, CaseIterable {
         }
         let text = percent.map { "\($0)" } ?? "—"
         switch self {
-        case .classic:
-            // Drawn by hand, in the footprint of SF Symbols' battery: theirs only comes in 25% steps
-            // (51% showed three quarters full) and its only charging variant is a full one.
-            let image = NSImage(size: NSSize(width: charging ? 29.5 : 22, height: 12), flipped: false) { _ in
-                NSColor.black.set()
-                let body = NSRect(x: 0, y: 0.5, width: 20, height: 11)
-                let outline = NSBezierPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.2, yRadius: 3.2)
-                outline.lineWidth = 1; outline.stroke()
-                NSBezierPath(roundedRect: NSRect(x: 20.8, y: 4.25, width: 1.2, height: 3.5), xRadius: 0.6, yRadius: 0.6).fill()   // the cap
-                if p > 0 {   // solid from the left edge, like the system's; at least a sliver, so 1% doesn't read as empty
-                    NSGraphicsContext.saveGraphicsState()
-                    NSBezierPath(roundedRect: body, xRadius: 3.7, yRadius: 3.7).addClip()
-                    NSRect(x: 0, y: 0, width: max(2.5, body.width * CGFloat(p) / 100), height: 12).fill()
-                    NSGraphicsContext.restoreGraphicsState()
-                }
-                if charging { Self.bolt(in: NSRect(x: 24, y: 2, width: 5.5, height: 8), .black) }
-                return true
-            }
-            image.isTemplate = true
-            image.accessibilityDescription = L("电量", "Battery")
-            return (image, percent.map { " \($0)%" } ?? "")
+        case .classic, .classicPlain:
+            let image = SystemBattery.image(percent: percent, charging: charging)
+            return (image, self == .classic ? percent.map { "\($0)%" } ?? "" : "")
 
         case .capsule:   // percentage cut out of a filled battery
             let font = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .heavy)
@@ -78,22 +64,6 @@ enum BatteryTheme: String, CaseIterable {
                 NSGraphicsContext.current?.compositingOperation = .destinationOut
                 let s = label.size()
                 label.draw(at: NSPoint(x: body.midX - s.width / 2, y: body.midY - s.height / 2))
-            }, "")
-
-        case .ring:
-            let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-            let label = NSAttributedString(string: text + "%", attributes: [.font: font, .foregroundColor: NSColor.labelColor])
-            return (draw(width: 19 + label.size().width) {
-                let center = NSPoint(x: 8, y: 9), r: CGFloat = 6.2
-                let track = NSBezierPath(); track.appendArc(withCenter: center, radius: r, startAngle: 0, endAngle: 360)
-                track.lineWidth = 2.2
-                NSColor.labelColor.withAlphaComponent(0.22).setStroke(); track.stroke()
-                let arc = NSBezierPath()
-                arc.appendArc(withCenter: center, radius: r, startAngle: 90, endAngle: 90 - 360 * CGFloat(p) / 100, clockwise: true)
-                arc.lineWidth = 2.2; arc.lineCapStyle = .round
-                color.setStroke(); arc.stroke()
-                if charging { Self.bolt(in: NSRect(x: center.x - 3, y: center.y - 3.5, width: 6, height: 7), color) }
-                label.draw(at: NSPoint(x: 18, y: 9 - label.size().height / 2))
             }, "")
 
         case .number:

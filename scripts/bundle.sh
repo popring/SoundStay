@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="0.3.0"
+VERSION="0.3.1"
 APP="build/SoundStay.app"
 
 # Universal (Apple silicon + Intel). Multi-arch builds land in .build/out instead of .build/release.

@@ -35,7 +35,9 @@ It also takes the place of the system battery icon: your Mac's battery in the me
 
 SoundStay shows this Mac's battery in the menu bar by default, so the system battery icon becomes a duplicate. Hide it (System Settings → Control Center → Battery → turn off "Show in Menu Bar") and keep SoundStay there instead: one icon for your battery, and the sound locks and device levels are always one click away.
 
-- Eight menu bar styles. Four show the percentage: Classic (like the system icon), Capsule, Ring and Number. Four are pictures only, where the shape tells you what's left (below): Dots, Moon, Weather and Hourglass. Everything but Classic is in color that follows the level (green, yellow, orange, red at your alert line); charging adds a bolt.
+<p><img src="docs/menubar.png" width="264" alt="SoundStay in the menu bar, in the system battery icon's place"></p>
+
+- Eight menu bar styles. **Classic** is the system battery icon itself: same size, same charging bolt, with the percentage in front of it as the system shows it. **Classic, no %** is the same icon without the number. Capsule and Number show the percentage in color. Four are pictures only, where the shape tells you what's left (below): Dots, Moon, Weather and Hourglass. Everything but the two Classic styles is in color that follows the level (green, yellow, orange, red at your alert line); charging adds a bolt.
 - Click any device in the menu to show its battery in the menu bar instead.
 
 <picture>

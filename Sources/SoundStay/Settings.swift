@@ -387,9 +387,11 @@ struct SettingsView: View {
 
     private func preview(_ t: BatteryTheme, _ p: Int, _ charging: Bool) -> some View {
         let r = t.render(percent: p, charging: charging, lowLine: alertLine)
-        return HStack(spacing: 0) {
+        let title = Text(r.title).font(.system(size: 13).monospacedDigit())
+        return HStack(spacing: t.titleFirst ? 4 : 0) {
+            if t.titleFirst && !r.title.isEmpty { title }
             if let img = r.image { Image(nsImage: img) }
-            if !r.title.isEmpty { Text(r.title).font(.system(size: 13).monospacedDigit()) }
+            if !t.titleFirst && !r.title.isEmpty { title }
         }
     }
 

@@ -66,9 +66,10 @@ final class StatusBar: NSObject, NSMenuDelegate {
         guard let button = item.button else { return }
         // The picked device, or the Mac when it isn't connected right now.
         let shown = devices.first { $0.name == barDevice } ?? devices.first { $0.name == Battery.macName }
-        let r = BatteryTheme.current.render(percent: shown?.lowest, charging: shown?.charging == true, lowLine: alertLine)
+        let theme = BatteryTheme.current
+        let r = theme.render(percent: shown?.lowest, charging: shown?.charging == true, lowLine: alertLine)
         button.image = r.image
-        button.imagePosition = .imageLeading
+        button.imagePosition = theme.titleFirst ? .imageTrailing : .imageLeading
         button.title = r.title
         button.toolTip = shown?.name
     }
