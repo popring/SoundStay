@@ -274,7 +274,7 @@ struct SettingsView: View {
     private var look: some View {
         VStack(alignment: .leading, spacing: 16) {
             themeTiles
-            if !(BatteryTheme(rawValue: theme) ?? .classic).showsNumber {   // numbered styles explain themselves
+            if (BatteryTheme(rawValue: theme) ?? .classic).isPicture {   // the others read plainly at a glance
                 VStack(alignment: .leading, spacing: 16) {
                     Divider()
                     statesStrip

@@ -10,8 +10,8 @@ enum BatteryTheme: String, CaseIterable {
         BatteryTheme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .classic
     }
 
-    /// Styles that already print the percentage.
-    var showsNumber: Bool { [.classic, .capsule, .number].contains(self) }
+    /// The four picture-only styles: the shape is the only readout, so Settings previews them at six levels.
+    var isPicture: Bool { [.dots, .moon, .weather, .hourglass].contains(self) }
 
     /// The percentage goes before the picture, where the system puts it.
     var titleFirst: Bool { self == .classic }
