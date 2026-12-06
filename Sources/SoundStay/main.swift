@@ -8,11 +8,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        migrateSettingsFromDeviceBar()
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }
         statusBar = StatusBar()
         enableLaunchAtLoginOnFirstRun()
+    }
+
+    /// 0.3.0 renamed DeviceBar → SoundStay, which changed the bundle id: copy the old settings once.
+    /// `launchAtLoginDefaulted` stays behind so the renamed app registers its own login item.
+    private func migrateSettingsFromDeviceBar() {
+        let defaults = UserDefaults.standard
+        let doneKey = "migratedFromDeviceBar"
+        guard !defaults.bool(forKey: doneKey) else { return }
+        if let old = defaults.persistentDomain(forName: "dev.popring.devicebar") {
+            // Check this app's own domain, not `object(forKey:)`: that also sees the global domain,
+            // so a per-app AppleLanguages would look "already set" and get dropped.
+            let mine = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]
+            for (key, value) in old where key != "launchAtLoginDefaulted" && mine[key] == nil {
+                defaults.set(value, forKey: key)
+            }
+        }
+        defaults.set(true, forKey: doneKey)
     }
 
     /// On once, for an installed copy only; after that System Settings → Login Items owns it.

@@ -227,7 +227,7 @@ struct SettingsView: View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 14) {
             GridRow {
                 Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                Toggle(L("登录时打开 DeviceBar", "Open DeviceBar at login"), isOn: Binding(
+                Toggle(L("登录时打开 SoundStay", "Open SoundStay at login"), isOn: Binding(
                     get: { _ = tick.n; return SMAppService.mainApp.status == .enabled },
                     set: { on in
                         try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
@@ -252,8 +252,8 @@ struct SettingsView: View {
                     Button(L("打开控制中心设置…", "Open Control Center Settings…")) {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
                     }
-                    Text(L("在「电池」里关掉「在菜单栏中显示」，让 DeviceBar 替代它。",
-                           "Under Battery, turn off Show in Menu Bar to let DeviceBar take its place."))
+                    Text(L("在「电池」里关掉「在菜单栏中显示」，让 SoundStay 替代它。",
+                           "Under Battery, turn off Show in Menu Bar to let SoundStay take its place."))
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
