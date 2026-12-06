@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" width="128" alt="SoundStay icon"></p>
+
 # SoundStay
 
 [English](README.md) | **中文**
