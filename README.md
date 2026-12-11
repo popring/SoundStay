@@ -12,8 +12,8 @@ It also takes the place of the system battery icon: your Mac's battery in the me
 
 ## Lock your sound devices
 
-- **Lock sound output / Lock sound input** (both off by default, which keeps macOS's behavior; turn them on or off in Settings → Sound or right in the menu). Once locked, a newly connected device can't take over: SoundStay switches straight back. Whatever you pick in the menu or System Settings becomes the new lock.
-- If the locked device disconnects, sound falls back to the device you picked before it that's still connected, not to whatever macOS chose. Example: lock the input on your mic; put on AirPods and the input stays on the mic; unplug the mic and it goes to the built-in mic you used before, so the AirPods keep full sound quality.
+- **Lock sound output / Lock sound input** (both off by default, which keeps macOS's behavior; turn them on or off in Settings → Sound or right in the menu). Once locked, only a pick from the SoundStay menu moves the lock. A device connecting, AirPods going into your ears, or a switch in Control Center or System Settings all get switched straight back.
+- If the locked device disconnects, sound falls back to the device you picked in the menu before it that's still connected, not to whatever macOS chose. Example: lock the input on your mic; put on AirPods and the input stays on the mic; unplug the mic and it goes to the built-in mic you used before, so the AirPods keep full sound quality.
 - Switch input / output devices right from the menu.
 
 <picture>
@@ -86,7 +86,7 @@ swift run SoundStay --check         # self-check of the switching / alert logic
 
 ## Privacy
 
-No network access, no telemetry. Settings live in the app's own preferences (`dev.popring.soundstay`).
+No network access, no telemetry. Settings live in the app's own preferences (`dev.popring.soundstay`). Every time a lock switches a device back, one line goes to `~/Library/Logs/SoundStay.log`, so you can see why the sound moved.
 
 ## License
 

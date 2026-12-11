@@ -326,8 +326,8 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             lockRow(L("锁定声音输出", "Lock sound output"), AudioGuard.output, $lockOutput)
             lockRow(L("锁定声音输入", "Lock sound input"), AudioGuard.input, $lockInput)
-            Text(L("锁定后，新连上的设备不会抢走声音；在菜单里选的设备就是新的锁定。锁定的设备断开时，回到你之前选过、还连着的那个。",
-                   "Once locked, a newly connected device can't take over the sound; whatever you pick in the menu becomes the lock. If the locked device disconnects, sound goes back to the one you picked before that's still connected."))
+            Text(L("锁定后，只有在这个菜单里选的设备才算数：新设备连上、戴上 AirPods、在控制中心或系统设置里切换，都会被切回来。锁定的设备断开时，回到你之前在菜单里选过、还连着的那个。",
+                   "Once locked, only a pick from this menu counts: a device connecting, AirPods going into your ears, or a switch in Control Center or System Settings all get switched back. If the locked device disconnects, sound goes back to the one you picked in the menu before that's still connected."))
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)

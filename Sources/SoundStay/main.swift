@@ -103,6 +103,7 @@ func runDump() -> Never {
     for side in [AudioGuard.output, AudioGuard.input] {
         print("Lock \(side.key): \(guardian.isLocked(side) ? "on" : "off"), picks: \(guardian.history(side).joined(separator: " → "))")
     }
+    print("Log: \(Log.url.path)")
     exit(0)
 }
 

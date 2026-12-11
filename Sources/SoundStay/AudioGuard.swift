@@ -78,13 +78,12 @@ enum CoreAudioHW {
 }
 
 /// Optional lock on the sound output and input. Off (default) = macOS behavior, untouched.
-/// On: the device you picked stays put. When macOS switches on its own (a device just connected,
-/// or one just went away), we switch back to the most recent device you picked by hand that is
-/// still connected. Picks by hand — from this menu or System Settings — become the new lock.
+/// On: only a pick from this app's menu moves the lock. Every other switch — a device connecting,
+/// AirPods going into your ears, a choice in Control Center or System Settings — gets switched back
+/// to the most recent menu pick that's still connected. CoreAudio doesn't say who changed the
+/// default, so guessing "by hand vs. by macOS" from timing let in-ear switches become the lock.
 final class AudioGuard {
     private let defaults = UserDefaults.standard
-    private var firstSeen: [String: Date] = [:]
-    private var lastRemoval = Date.distantPast
 
     struct Side {
         let sel: AudioObjectPropertySelector
@@ -99,9 +98,10 @@ final class AudioGuard {
     func setLocked(_ side: Side, _ on: Bool) {
         defaults.set(on, forKey: "lock" + side.key)
         if on { remember(side, current(side)) }   // turning it on locks what's playing / recording now
+        Log.write("\(side.key) lock \(on ? "on" : "off") at \(current(side))")
     }
 
-    /// Picked by hand, most recent first. Matched by name: stable across reconnects.
+    /// Picked in the menu, most recent first. Matched by name: stable across reconnects.
     func history(_ side: Side) -> [String] { defaults.stringArray(forKey: side.key.lowercased() + "History") ?? [] }
     private func remember(_ side: Side, _ name: String) {
         defaults.set(AudioGuard.remembering(name, in: history(side)), forKey: side.key.lowercased() + "History")
@@ -111,18 +111,17 @@ final class AudioGuard {
 
     func start() {
         migrate()
-        for id in CoreAudioHW.devices() { firstSeen[CoreAudioHW.name(id)] = .distantPast }
         CoreAudioHW.listen(kAudioHardwarePropertyDevices) { [weak self] in self?.devicesChanged() }
         CoreAudioHW.listen(kAudioHardwarePropertyDefaultOutputDevice) { [weak self] in self?.defaultChanged(AudioGuard.output) }
         CoreAudioHW.listen(kAudioHardwarePropertyDefaultInputDevice) { [weak self] in self?.defaultChanged(AudioGuard.input) }
         CoreAudioHW.listen(kAudioHardwarePropertyDefaultSystemOutputDevice) { [weak self] in self?.systemOutputChanged() }
     }
 
-    /// A choice made from the menu: the new lock, never mistaken for a device grabbing the default.
+    /// A choice made from the menu: the only thing that moves the lock.
     func pick(_ side: Side, _ id: AudioDeviceID) {
         let name = CoreAudioHW.name(id)
-        firstSeen[name] = .distantPast
         remember(side, name)
+        Log.write("\(side.key) picked in menu: \(name)")
         set(side, id)
     }
 
@@ -133,35 +132,23 @@ final class AudioGuard {
         }
     }
 
-    /// Inputs and outputs both: AirPods' mic is a separate CoreAudio device from their speaker.
-    private func noteNewDevices() {
-        let present = Set(CoreAudioHW.devices().map(CoreAudioHW.name))
-        if firstSeen.keys.contains(where: { !present.contains($0) }) { lastRemoval = Date() }
-        firstSeen = firstSeen.filter { present.contains($0.key) }   // forget unplugged ones: a reconnect counts as new again
-        for name in present where firstSeen[name] == nil { firstSeen[name] = Date() }
-    }
-
-    /// A locked device came back: switch to it.
+    /// A locked device came back, or the current one went away.
     private func devicesChanged() {
-        noteNewDevices()
-        enforce(AudioGuard.output)
-        enforce(AudioGuard.input)
+        enforce(AudioGuard.output, because: "devices changed")
+        enforce(AudioGuard.input, because: "devices changed")
     }
 
-    /// System switches (a device just connected, or one just went away) get corrected;
-    /// a pick made by hand becomes the new lock.
     private func defaultChanged(_ side: Side) {
-        noteNewDevices()
-        let cur = current(side)
-        let auto = Date().timeIntervalSince(firstSeen[cur] ?? Date()) < 10 || Date().timeIntervalSince(lastRemoval) < 3
-        if auto { enforce(side) } else { remember(side, cur) }
+        enforce(side, because: "default became \(current(side))")
     }
 
-    private func enforce(_ side: Side) {
+    private func enforce(_ side: Side, because reason: String) {
         guard isLocked(side) else { return }
         let devs = side.list()
-        guard let target = AudioGuard.lockTarget(current: current(side), history: history(side), present: devs.map(\.name)),
+        let cur = current(side)
+        guard let target = AudioGuard.lockTarget(current: cur, history: history(side), present: devs.map(\.name)),
               let id = devs.first(where: { $0.name == target })?.id else { return }
+        Log.write("\(side.key) \(reason): \(cur) → back to \(target)")
         set(side, id)
     }
 
@@ -170,9 +157,7 @@ final class AudioGuard {
         guard isLocked(AudioGuard.output) else { return }
         let sys = CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultSystemOutputDevice)
         let def = CoreAudioHW.getDefault(kAudioHardwarePropertyDefaultOutputDevice)
-        if sys != def, Date().timeIntervalSince(firstSeen[CoreAudioHW.name(sys)] ?? Date()) < 10 {
-            CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultSystemOutputDevice, def)
-        }
+        if sys != def { CoreAudioHW.setDefault(kAudioHardwarePropertyDefaultSystemOutputDevice, def) }
     }
 
     /// v0.1 "mic only" list and "built-in mic when headphones connect" → the two locks.
@@ -192,7 +177,7 @@ final class AudioGuard {
         setLocked(AudioGuard.input, true)   // also locks the input in use now, like turning it on by hand
     }
 
-    /// Where a locked side goes: the most recent pick that's connected; nil = leave it.
+    /// Where a locked side goes: the most recent menu pick that's connected; nil = leave it.
     static func lockTarget(current: String, history: [String], present: [String]) -> String? {
         guard let t = history.first(where: present.contains) else { return nil }
         return t == current ? nil : t
@@ -200,5 +185,31 @@ final class AudioGuard {
 
     static func remembering(_ name: String, in history: [String]) -> [String] {
         Array(([name] + history.filter { $0 != name }).prefix(8))
+    }
+}
+
+/// Every lock decision, one line each, so "why did my mic switch?" has an answer.
+/// ~/Library/Logs/SoundStay.log, rolled over to SoundStay.old.log at 1 MB.
+enum Log {
+    static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/SoundStay.log")
+    private static let stamp: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        return f
+    }()
+
+    static func write(_ line: String) {
+        let fm = FileManager.default
+        if let size = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 1_000_000 {
+            let old = url.deletingLastPathComponent().appendingPathComponent("SoundStay.old.log")
+            try? fm.removeItem(at: old)
+            try? fm.moveItem(at: url, to: old)
+        }
+        let data = Data("\(stamp.string(from: Date())) \(line)\n".utf8)
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile(); h.write(data); try? h.close()
+        } else {
+            try? data.write(to: url)
+        }
     }
 }
